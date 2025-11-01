@@ -30,10 +30,9 @@ pub struct TractionUnit {
 pub fn add_traction(backbone: &mut VehicleBackbone) {
     let mut direction = backbone.create_observer(backbone_types::ReverserState);
     let mut target = backbone.create_observer(backbone_types::TractionFloat::Target);
-    let mut federspeicher = backbone.create_observer(backbone_types::TractionBool::ParkingBrake);
-    let mut mg: Observer<bool> =
-        backbone.create_observer(backbone_types::TractionBool::RailBrake(0));
-    let mut sanden = backbone.create_observer(backbone_types::TractionBool::Sand);
+    let mut federspeicher = backbone.create_observer(backbone_types::BrakeTarget::Parking(0));
+    let mut mg = backbone.create_observer(backbone_types::BrakeTarget::Rail(0));
+    let mut sanden = backbone.create_observer(backbone_types::BrakeTarget::Sand(0));
 
     let traction_mode = Observer::<TractionUnitMode>::default();
 
@@ -133,7 +132,7 @@ pub fn add_traction(backbone: &mut VehicleBackbone) {
         traction_unit(axles[2], "B".into()),
     ];
 
-    sanden.proto_sanding_unit(
+    sanden.greater_than_value(0.5).proto_sanding_unit(
         SandingUnitProperties::builder()
             .bogie_index(0_usize)
             .axle_index(1_usize)
@@ -142,13 +141,13 @@ pub fn add_traction(backbone: &mut VehicleBackbone) {
             .sound_stop("Snd_Sanden_Stop")
             .build(),
     );
-    sanden.proto_sanding_unit(
+    sanden.greater_than_value(0.5).proto_sanding_unit(
         SandingUnitProperties::builder()
             .bogie_index(1_usize)
             .axle_index(1_usize)
             .build(),
     );
-    sanden.proto_sanding_unit(
+    sanden.greater_than_value(0.5).proto_sanding_unit(
         SandingUnitProperties::builder()
             .bogie_index(2_usize)
             .axle_index(0_usize)
@@ -156,7 +155,7 @@ pub fn add_traction(backbone: &mut VehicleBackbone) {
     );
 
     for traction_unit in traction_units.iter() {
-        mg.write_to(&traction_unit.mg_relay);
+        mg.greater_than_value(0.5).write_to(&traction_unit.mg_relay);
     }
 
     let hydraulic_brake_target = Observer::<f32>::default();
@@ -290,7 +289,7 @@ pub fn add_traction(backbone: &mut VehicleBackbone) {
 
     target_traction.map(|t| t.abs()).write_to(&target_force);
 
-    federspeicher.to_float().write_to(&parking_brake_target);
+    federspeicher.write_to(&parking_brake_target);
 
     mode.map(|m| *m == TractionUnitMode::Brake)
         .if_then_o_v(
@@ -305,7 +304,11 @@ pub fn add_traction(backbone: &mut VehicleBackbone) {
         .var_writer("Snd_BrakeFlirr");
 
     let mut condition_pneu_max = mode_fix
-        .and_observer(&mut federspeicher.not(), true, false)
+        .and_observer(
+            &mut federspeicher.less_than_or_equal_value(0.5),
+            true,
+            false,
+        )
         .or_observer(&mut max_brake, false, false);
 
     let mut condition_brake_mode = mode.map(|m| *m == TractionUnitMode::Brake);

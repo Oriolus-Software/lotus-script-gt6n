@@ -162,11 +162,13 @@ fn traction_control(backbone: &mut VehicleBackbone) {
         && let Some(mut btn_mg_bremse) =
             backbone.get(backbone_special_types::CockpitInputBools::MgBremse)
         // all bogie rail brakes are handled the same way
-        && let Some(mg_target) = backbone.get(backbone_types::TractionBool::RailBrake(0))
-        && let Some(mut federspeicher) = backbone.get(backbone_types::TractionBool::ParkingBrake)
+        && let Some(mg_target) = backbone.get(backbone_types::BrakeTarget::Rail(0))
+        // all bogie parking brakes are handled the same way
+        && let Some(mut federspeicher) = backbone.get(backbone_types::BrakeTarget::Parking(0))
         && let Some(mut btn_federspeicher_overwrite) =
             backbone.get(backbone_special_types::CockpitInputInOutState::FederspeicherOverwrite)
-        && let Some(sanden) = backbone.get(backbone_types::TractionBool::Sand)
+        // all bogie sanding units are handled the same way
+        && let Some(sanden) = backbone.get(backbone_types::BrakeTarget::Sand(0))
         && let Some(mut btn_sanden) =
             backbone.get(backbone_special_types::CockpitInputBools::Sanden)
     {
@@ -250,6 +252,7 @@ fn traction_control(backbone: &mut VehicleBackbone) {
 
         btn_mg_bremse
             .and_observer(&mut drive_mode_a, false, false)
+            .to_float()
             .write_to(&mg_target);
 
         btn_sanden
@@ -258,6 +261,7 @@ fn traction_control(backbone: &mut VehicleBackbone) {
                 false,
                 false,
             )
+            .to_float()
             .write_to(&sanden);
 
         btn_federspeicher_overwrite
@@ -269,12 +273,14 @@ fn traction_control(backbone: &mut VehicleBackbone) {
             )
             .or_observer(&mut drive_mode.not(), false, true)
             .delay_relay(0.3, 0.3)
+            .to_float()
             .write_to(&federspeicher);
 
         if let Some(lm_federspeicher) =
             backbone.get(backbone_special_types::CockpitLeuchtmelder::Federspeicher)
         {
             federspeicher
+                .greater_than_value(0.5)
                 .and_observer(
                     &mut active_cockpit.equal_value(backbone_types::ActiveCockpitSide::A),
                     false,

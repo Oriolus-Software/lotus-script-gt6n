@@ -179,7 +179,7 @@ impl TypedMapKey for OverrideNoWarning {
 pub enum PassengerDoorButtons {
     DoorRight(u8),
     DoorLeft(u8),
-}
+} 
 
 impl TypedMapKey for PassengerDoorButtons {
     type Value = Observer<bool>;
