@@ -3,11 +3,14 @@ name = "gt6n"
 version = "0.1.0"
 edition = "2024"
 
+[patch.crates-io]
+lotus-script = { path = "../../script-rs/lotus-script" }
+
 [lib]
 crate-type = ["cdylib"]
 
 [patch.'https://github.com/Oriolus-Software/LOTUS-Scripting']
-lotus-script = { path = "../../script-rs/lotus-script" }
+# lotus-script = { path = "../../script-rs/lotus-script" }
 lotus-script-sys = { path = "../../script-rs/lotus-script-sys" }
 lotus-shared = { path = "../../script-rs/lotus-shared" }
 lotus-bindgen-macros = { path = "../../script-rs/lotus-bindgen-macros" }
