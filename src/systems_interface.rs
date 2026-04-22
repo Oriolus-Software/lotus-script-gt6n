@@ -6,7 +6,7 @@ use lotus_rt_extra::{
     cockpit_special::{TokenProperties, TokenSlot, token},
     doors::DoorControlMode,
     input::InputEvent,
-    observer::{Observer, changed_init},
+    observer::{Observer, changed, changed_init},
     physic::{InertionSliderBumpProperties, InertionSliderProperties, inertion_slider},
     variables::var_reader,
     vehicle_systems::BlinkerState,
@@ -520,6 +520,7 @@ fn doors(backbone: &mut VehicleBackbone) {
                 .not()
                 .and_observer(&mut all_closed, false, true)
                 .delay_relay(0.1, 0.0)
+                .filter(changed())
                 .write_to(&lm_doors_closed);
         }
 

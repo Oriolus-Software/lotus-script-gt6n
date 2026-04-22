@@ -1,11 +1,13 @@
 use lotus_extra::messages;
-use lotus_rt_extra::backbone::VehicleBackbone;
+use lotus_rt_extra::{backbone::VehicleBackbone, messages::process_message_rt_handler};
 use lotus_script::{
     Script,
-    graphics::textures::TextureCreationOptions,
+    content::ContentId,
+    graphics::textures::{AlphaMode, TextureCreationOptions},
     log,
+    math::IVec2,
     message::Coupling,
-    prelude::Texture,
+    prelude::{Color, Texture},
     script,
     var::{get_var, set_var},
     vehicle::{Axle, RailQuality},
@@ -37,9 +39,9 @@ pub mod traction;
 script!(ScriptGt6n);
 
 pub struct ScriptGt6n {
-    test_tex: Option<Texture>,
+    // test_tex: Option<Texture>,
     // interface: Interface,
-    written_tex: bool,
+    // written_tex: bool,
     backbone: VehicleBackbone,
 }
 
@@ -53,13 +55,13 @@ impl Default for ScriptGt6n {
         log::info!("is_coupled: {}", Coupling::is_coupled(&Coupling::Rear));
 
         let mut s = Self {
-            test_tex: None,
+            // test_tex: None,
             backbone: VehicleBackbone::default(),
             // interface: Interface::default(),
-            written_tex: false,
+            // written_tex: false,
         };
 
-        create_other_observers(&mut s.backbone);
+        // create_other_observers(&mut s.backbone);
 
         add_cockpit(&mut s.backbone);
         add_lights(&mut s.backbone);
@@ -80,30 +82,44 @@ impl Script for ScriptGt6n {
     fn init(&mut self) {
         test_message();
 
-        let mut t = Texture::create(TextureCreationOptions {
-            width: 256,
-            height: 256,
-            data: None,
-            mipmaps: true,
-        });
+        // let mut number_texture = Texture::create(TextureCreationOptions {
+        //     width: 256,
+        //     height: 256,
+        //     data: None,
+        //     mipmaps: true,
+        // });
+
+        // //-----------------------------------------
+
+        // number_texture.apply_to("TexID_veh_number_black");
+
+        // number_texture.draw_text(
+        //     ContentId {
+        //         user_id: 1,
+        //         sub_id: 108,
+        //     },
+        //     "2143",
+        //     IVec2::new(0, 0),
+        //     0,
+        //     Some(Color::BLACK),
+        //     AlphaMode::Opaque,
+        //     None,
+        // );
+
+        // number_texture.expose("Wagennummer");
 
         //-----------------------------------------
 
-        t.apply_to("TexID_veh_number_black");
-        t.expose("Wagennummer");
+        // self.test_tex = Some(number_texture);
 
         //-----------------------------------------
 
-        self.test_tex = Some(t);
-
-        //-----------------------------------------
-
-        log::info!(
-            "cockpit index: {:?}, module_slot_index: {:?}, module_slot_in_class_index: {:?}",
-            lotus_script::module::module_slot_cockpit_index(),
-            lotus_script::module::module_slot_index(),
-            lotus_script::module::module_slot_index_in_class_group(),
-        );
+        // log::info!(
+        //     "cockpit index: {:?}, module_slot_index: {:?}, module_slot_in_class_index: {:?}",
+        //     lotus_script::module::module_slot_cockpit_index(),
+        //     lotus_script::module::module_slot_index(),
+        //     lotus_script::module::module_slot_index_in_class_group(),
+        // );
     }
 
     fn tick(&mut self) {
@@ -151,17 +167,13 @@ impl Script for ScriptGt6n {
         // }
 
         let action = lotus_script::action::state("Lightcheck");
-
-        if action.kind.is_just_pressed() {
-            log::info!("Lightcheck pressed: {:?}", action);
-        }
     }
 
     fn on_message(&mut self, msg: lotus_script::message::Message) {
         log::info!("Message: {:?}", msg);
-        // process_message_rt_handler(msg);
 
-        // lotus_rt::message::process_message(msg);
+        // process_message_rt_handler(msg.clone());
+        lotus_rt::process_message(&msg);
     }
 }
 
