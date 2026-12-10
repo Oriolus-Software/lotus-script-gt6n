@@ -67,9 +67,6 @@ impl Default for Interface {
             doors: crate::doors::doors(),
         });
 
-        set_var("Coupling_A_vis", true);
-        set_var("Coupling_B_vis", true);
-
         sys
     }
 }

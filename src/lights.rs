@@ -59,7 +59,9 @@ pub fn add_lights() -> LightState {
             .relay(&lights.voltage)
             .var_writer("Standlicht")
             .filter_only_on_change()
-            .process(|&value| messages::Light(value * 20.0))
+            .process(|&value| messages::std::Light {
+                value: value * 20.0,
+            })
             .send_message(MessageTarget::Broadcast {
                 across_couplings: true,
                 include_self: false,

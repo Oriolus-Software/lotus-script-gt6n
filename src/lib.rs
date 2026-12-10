@@ -1,21 +1,10 @@
-use lotus_extra::messages;
-use lotus_rt::{spawn, wait};
-use lotus_rt_extra::messages::process_message_rt_handler;
 use lotus_script::{
-    Script,
-    content::ContentId,
-    graphics::textures::{AlphaMode, TextureAction, TextureCreationOptions},
-    log,
-    math::UVec2,
-    message::Coupling,
-    prelude::Texture,
-    script,
-    time::{self},
+    Script, log, script,
     var::{get_var, set_var},
     vehicle::{Axle, RailQuality},
 };
 
-use crate::systems_interface::Interface;
+use crate::couplings::init_couplings;
 
 pub mod cockpit;
 pub mod cockpit_types;
@@ -31,26 +20,19 @@ pub mod traction;
 
 script!(ScriptGt6n);
 
-pub struct ScriptGt6n {
-    test_tex: Option<Texture>,
-    interface: Interface,
-    written_tex: bool,
-}
+pub struct ScriptGt6n {}
 
 impl Default for ScriptGt6n {
     fn default() -> Self {
         log::info!("init -----------------------------");
 
-        set_var("veh_number", "2143");
+        log::info!("hi world!!!");
 
-        log::info!("is_coupled: {}", Coupling::is_coupled(&Coupling::Front));
-        log::info!("is_coupled: {}", Coupling::is_coupled(&Coupling::Rear));
+        set_var("veh_number", "2144");
 
-        Self {
-            test_tex: None,
-            interface: Interface::default(),
-            written_tex: false,
-        }
+        init_couplings();
+
+        Self {}
     }
 }
 
@@ -58,20 +40,20 @@ impl Script for ScriptGt6n {
     fn init(&mut self) {
         test_message();
 
-        let mut t = Texture::create(TextureCreationOptions {
-            width: 256,
-            height: 256,
-            data: None,
-            mipmaps: true,
-        });
+        // let mut t = Texture::create(TextureCreationOptions {
+        //     width: 256,
+        //     height: 256,
+        //     data: None,
+        //     mipmaps: true,
+        // });
 
-        //-----------------------------------------
+        // //-----------------------------------------
 
-        t.apply_to("TexID_veh_number_black");
+        // t.apply_to("TexID_veh_number_black");
 
-        //-----------------------------------------
+        // //-----------------------------------------
 
-        self.test_tex = Some(t);
+        // self.test_tex = Some(t);
 
         //-----------------------------------------
 
@@ -103,28 +85,29 @@ impl Script for ScriptGt6n {
 
         weichensounds();
 
-        if !self.written_tex {
-            self.test_tex
-                .as_mut()
-                .unwrap()
-                .add_action(TextureAction::DrawText {
-                    font: ContentId {
-                        user_id: 3473612,
-                        sub_id: 893621505,
-                    },
-                    text: "Hallo".to_string(),
-                    top_left: UVec2 { x: 20, y: 20 },
-                    letter_spacing: 0,
-                    full_color: Some(lotus_script::graphics::Color {
-                        r: 20,
-                        g: 20,
-                        b: 255,
-                        a: 255,
-                    }),
-                    alpha_mode: AlphaMode::Opaque,
-                });
-            self.written_tex = true;
-        }
+        // if !self.written_tex {
+        //     self.test_tex
+        //         .as_mut()
+        //         .unwrap()
+        //         .add_action(TextureAction::DrawText {
+        //             font: ContentId {
+        //                 user_id: 3473612,
+        //                 sub_id: 893621505,
+        //             },
+        //             text: "Hallo".to_string(),
+        //             top_left: IVec2 { x: 20, y: 20 },
+        //             letter_spacing: 0,
+        //             full_color: Some(lotus_script::graphics::Color {
+        //                 r: 20,
+        //                 g: 20,
+        //                 b: 255,
+        //                 a: 255,
+        //             }),
+        //             alpha_mode: AlphaMode::Opaque,
+        //             target_rect: None,
+        //         });
+        //     self.written_tex = true;
+        // }
     }
 
     fn on_message(&mut self, msg: lotus_script::message::Message) {
@@ -144,24 +127,24 @@ fn test_message() {
     //     );
     // }
 
-    lotus_script::prelude::send_message(
-        &messages::Batteryvoltage::On(1.0),
-        lotus_script::message::MessageTarget::Broadcast {
-            across_couplings: true,
-            include_self: true,
-        },
-    );
+    // lotus_script::prelude::send_message(
+    //     &messages::Batteryvoltage::On(1.0),
+    //     lotus_script::message::MessageTarget::Broadcast {
+    //         across_couplings: true,
+    //         include_self: true,
+    //     },
+    // );
 
-    lotus_script::prelude::send_message(
-        &messages::PowerSignal::On {
-            quickstart: false,
-            cabin_id: messages::PowerSignalCabin::ACab,
-        },
-        lotus_script::message::MessageTarget::Broadcast {
-            across_couplings: true,
-            include_self: true,
-        },
-    );
+    // lotus_script::prelude::send_message(
+    //     &messages::PowerSignal::On {
+    //         quickstart: false,
+    //         cabin_id: messages::PowerSignalCabin::ACab,
+    //     },
+    //     lotus_script::message::MessageTarget::Broadcast {
+    //         across_couplings: true,
+    //         include_self: true,
+    //     },
+    // );
 }
 
 fn weichensounds() {

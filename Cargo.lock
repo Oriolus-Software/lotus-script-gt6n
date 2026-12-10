@@ -228,10 +228,10 @@ name = "gt6n"
 version = "0.1.0"
 dependencies = [
  "bon",
- "lotus-extra 0.2.3",
- "lotus-rt 0.1.0 (git+https://github.com/Oriolus-Software/lotus-rt)",
+ "lotus-extra",
+ "lotus-rt",
  "lotus-rt-extra",
- "lotus-script 0.7.3 (git+https://github.com/Oriolus-Software/LOTUS-Scripting.git)",
+ "lotussim-script",
  "serde",
 ]
 
@@ -287,33 +287,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5e5032e24019045c762d3c0f28f5b6b8bbf38563a65908389bf7978758920897"
 
 [[package]]
-name = "lotus-bindgen-macros"
-version = "0.1.1"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn",
-]
-
-[[package]]
 name = "lotus-extra"
-version = "0.2.3"
+version = "0.3.7"
 dependencies = [
  "bon",
- "lotus-script 0.7.3",
- "num-traits",
- "rust-embed",
- "serde",
- "toml",
-]
-
-[[package]]
-name = "lotus-extra"
-version = "0.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "484a38869e7b18dc72fd216ca6b011ee913aad6f2ac29c40ec3ec00d89ac765d"
-dependencies = [
- "lotus-script 0.7.3",
+ "lotussim-script",
  "num-traits",
  "rust-embed",
  "serde",
@@ -323,20 +301,8 @@ dependencies = [
 [[package]]
 name = "lotus-rt"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27b757d677aefab4d54e571a01e1a677130c562d67d15ef522847655b7e14237"
 dependencies = [
- "lotus-script 0.7.3",
- "thiserror",
- "tokio",
-]
-
-[[package]]
-name = "lotus-rt"
-version = "0.1.0"
-source = "git+https://github.com/Oriolus-Software/lotus-rt#e6f8fd842cc7510805e1697cc1ceeb8c32db6e79"
-dependencies = [
- "lotus-script 0.7.3 (git+https://github.com/Oriolus-Software/LOTUS-Scripting.git?branch=master)",
+ "lotussim-script",
  "thiserror",
  "tokio",
 ]
@@ -346,22 +312,28 @@ name = "lotus-rt-extra"
 version = "0.1.0"
 dependencies = [
  "bon",
- "lotus-extra 0.2.3 (registry+https://github.com/rust-lang/crates.io-index)",
- "lotus-rt 0.1.0 (registry+https://github.com/rust-lang/crates.io-index)",
- "lotus-script 0.7.3",
- "num-traits",
+ "lotus-extra",
+ "lotus-rt",
+ "lotussim-script",
  "serde",
- "strum",
- "typedmap",
 ]
 
 [[package]]
-name = "lotus-script"
-version = "0.7.3"
+name = "lotussim-bindgen-macros"
+version = "0.1.2"
 dependencies = [
- "lotus-bindgen-macros",
- "lotus-script-sys",
- "lotus-shared",
+ "proc-macro2",
+ "quote",
+ "syn",
+]
+
+[[package]]
+name = "lotussim-script"
+version = "0.9.1"
+dependencies = [
+ "lotussim-bindgen-macros",
+ "lotussim-script-sys",
+ "lotussim-shared",
  "rmp-serde",
  "serde",
  "serde_json",
@@ -370,51 +342,21 @@ dependencies = [
 ]
 
 [[package]]
-name = "lotus-script"
-version = "0.7.3"
-source = "git+https://github.com/Oriolus-Software/LOTUS-Scripting.git?branch=master#e6cb08f212f12a86dd5737bcf16e7f97a932c713"
+name = "lotussim-script-sys"
+version = "0.5.4"
 dependencies = [
- "lotus-bindgen-macros",
- "lotus-script-sys",
- "lotus-shared",
- "rmp-serde",
- "serde",
- "serde_json",
- "serde_repr",
- "thiserror",
-]
-
-[[package]]
-name = "lotus-script"
-version = "0.7.3"
-source = "git+https://github.com/Oriolus-Software/LOTUS-Scripting.git#e6cb08f212f12a86dd5737bcf16e7f97a932c713"
-dependencies = [
- "lotus-bindgen-macros",
- "lotus-script-sys",
- "lotus-shared",
- "rmp-serde",
- "serde",
- "serde_json",
- "serde_repr",
- "thiserror",
-]
-
-[[package]]
-name = "lotus-script-sys"
-version = "0.5.0"
-dependencies = [
- "lotus-bindgen-macros",
+ "lotussim-bindgen-macros",
  "rmp-serde",
  "serde",
  "serde_repr",
 ]
 
 [[package]]
-name = "lotus-shared"
-version = "0.5.1"
+name = "lotussim-shared"
+version = "0.7.1"
 dependencies = [
  "glam",
- "lotus-script-sys",
+ "lotussim-script-sys",
  "serde",
  "serde_json",
  "serde_repr",
@@ -692,12 +634,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
-name = "strum"
-version = "0.27.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af23d6f6c1a224baef9d3f61e287d2761385a5b88fdab4eb4c6f11aeb54c4bcf"
-
-[[package]]
 name = "syn"
 version = "2.0.106"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -792,12 +728,6 @@ name = "toml_writer"
 version = "1.1.1+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "756daf9b1013ebe47a8776667b466417e2d4c5679d441c26230efd9ef78692db"
-
-[[package]]
-name = "typedmap"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63278e72ed4f207eb3216c944cbafb35bdb656d2eab97ef73c0c165a1cd3e319"
 
 [[package]]
 name = "typenum"
