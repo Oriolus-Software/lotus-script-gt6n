@@ -15,8 +15,9 @@ mod traction;
 
 use lotus_extra::bb_system::{
     BBElectricPositionDrive, BBElectricPowerRail, BBElectricTraction, BBTriggerCom, BBVehicle,
-    CommandMemory, ElectricPositionDrive, ElectricPowerRail, TriggerCom,
+    CappedCurve, CommandMemory, ElectricPositionDrive, ElectricPowerRail, TriggerCom,
 };
+use lotus_extra::math::PiecewiseLinearFunction;
 use lotus_script::{prelude::*, script};
 
 use crate::brakes::{BBGt6nBrakes, Gt6nBrakes};
@@ -61,7 +62,17 @@ impl Default for Modules {
                 },
             )
             .with_sounds("Snd_Panto_Up", "Snd_Panto_Dn")
-            .with_position_var("Pantograph_Pos"),
+            .with_capped_curve(CappedCurve::new(
+                "panto_0",
+                "Pantograph_Pos",
+                PiecewiseLinearFunction::new(vec![
+                    (3.4, 0.0),
+                    (4.0, 0.264),
+                    (4.5, 0.489),
+                    (5.0, 0.725),
+                    (5.5, 0.982),
+                ]),
+            )),
             switch_trigger: TriggerCom,
             couplings: Gt6nCouplings,
         }
