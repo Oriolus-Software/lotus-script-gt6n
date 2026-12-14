@@ -1,123 +1,58 @@
-use lotus_extra::messages;
-use lotus_rt_extra::{
-    shared::Shared, sounds::StartStopSoundProperties, timers::BlinkRelayProperties,
-    vehicle_systems::BlinkerState,
+//! Blinkrelais. Die Außenlampen selbst hängen am Bordnetz, hier nur Takt und Führerstands-Leuchtmelder.
+
+use lotus_extra::bb_system::{
+    basic::{BackBoneResetInputOutput, BackBoneResetType, ModuleInit, ModuleTickInput},
+    lights::{BBIndicatorLights, Bulb, IndicatorLights, IndicatorState},
 };
-use lotus_script::{message::Coupling, prelude::MessageTarget};
 
-const BLINKER_FIRST_ON_TIME: f32 = 0.2;
-const BLINKER_FIRST_OFF_TIME: f32 = 0.56;
-const BLINKER_ON_TIME: f32 = 0.32;
-const BLINKER_OFF_TIME: f32 = 0.43;
+const ON_S: f32 = 0.32;
+const OFF_S: f32 = 0.43;
+const FIRST_ON_S: f32 = 0.2;
 
-#[derive(Default, Debug, Clone)]
-pub struct LightState {
-    pub voltage: Shared<f32>,
-    pub fahrgastraum: Shared<bool>,
-    pub stand: Shared<bool>,
-    pub abblend: Shared<bool>,
-    pub fern: Shared<bool>,
-    pub rueck: Shared<bool>,
-    pub rueckfahr: Shared<bool>,
-    pub brems: Shared<bool>,
-    pub blinker_state: Shared<BlinkerState>,
-    pub blinker_lampe_rechts: Shared<bool>,
-    pub blinker_lampe_links: Shared<bool>,
-    pub lm_warnblinker: Shared<bool>,
-    pub cockpit_main: Shared<bool>,
-    pub cockpit_begleiter: Shared<bool>,
-    pub instrumente: Shared<bool>,
+pub struct Gt6nLights {
+    indicators: IndicatorLights,
 }
 
-pub fn add_lights() -> LightState {
-    let lights = LightState::default();
-    {
-        let lights = lights.clone();
-
-        lights
-            .cockpit_main
-            .relay(&lights.voltage)
-            .var_writer("A_CP_FstBelMain");
-
-        lights
-            .cockpit_begleiter
-            .relay(&lights.voltage)
-            .var_writer("A_CP_FstBelBegleiter");
-
-        lights
-            .instrumente
-            .relay(&lights.voltage)
-            .var_writer("A_CP_InstrBel");
-
-        lights
-            .fahrgastraum
-            .relay(&lights.voltage)
-            .var_writer("Fahrgastraumbeleuchtung");
-
-        lights
-            .stand
-            .relay(&lights.voltage)
-            .var_writer("Standlicht")
-            .filter_only_on_change()
-            .process(|&value| messages::std::Light {
-                value: value * 20.0,
-            })
-            .send_message(MessageTarget::Broadcast {
-                across_couplings: true,
-                include_self: false,
-            });
-
-        lights
-            .abblend
-            .relay(&lights.voltage)
-            .var_writer("Abblendlicht");
-
-        lights.fern.relay(&lights.voltage).var_writer("Fernlicht");
-
-        lights.rueck.relay(&lights.voltage).var_writer("Ruecklicht");
-
-        lights
-            .rueckfahr
-            .relay(&lights.voltage)
-            .var_writer("Rueckfahrlicht");
-
-        lights.brems.relay(&lights.voltage).var_writer("Bremslicht");
-
-        let blinker_lights_state = lights.blinker_state.blinker(
-            BlinkRelayProperties::builder()
-                .interval(BLINKER_ON_TIME + BLINKER_OFF_TIME)
-                .on_time(BLINKER_ON_TIME)
-                .reset_time(BLINKER_ON_TIME - BLINKER_FIRST_ON_TIME)
-                .first_off_time_delta(BLINKER_FIRST_OFF_TIME - BLINKER_OFF_TIME)
-                .build(),
-        );
-
-        blinker_lights_state
-            .left
-            .forward(&lights.blinker_lampe_links);
-
-        blinker_lights_state
-            .right
-            .forward(&lights.blinker_lampe_rechts);
-
-        blinker_lights_state.warning.forward(&lights.lm_warnblinker);
-
-        lights
-            .blinker_lampe_links
-            .to_float()
-            .var_writer("BlinkerLeft");
-
-        lights
-            .blinker_lampe_rechts
-            .to_float()
-            .var_writer("BlinkerRight");
-
-        blinker_lights_state.blinker_relay.start_stop_sound(
-            StartStopSoundProperties::builder()
-                .start_sound("Snd_Relais_Blinker_On".to_string())
-                .stop_sound("Snd_Relais_Blinker_Off".to_string())
-                .build(),
-        );
+impl Default for Gt6nLights {
+    fn default() -> Self {
+        Self {
+            indicators: IndicatorLights::new(
+                vec![Bulb::new("A_LM_BlinkerLinks")],
+                vec![Bulb::new("A_LM_BlinkerRechts")],
+                ON_S,
+                OFF_S,
+                FIRST_ON_S,
+            )
+            .with_sound("Snd_Relais_Blinker_On", "Snd_Relais_Blinker_Off"),
+        }
     }
-    lights
+}
+
+#[derive(Default)]
+pub struct BBGt6nLights {
+    pub indicators: BBIndicatorLights,
+}
+
+impl Gt6nLights {
+    pub fn tick_relay(
+        &self,
+        backbone: &mut BBGt6nLights,
+        indicator: IndicatorState,
+        voltage_normalized: f32,
+    ) {
+        self.indicators
+            .tick(&mut backbone.indicators, (indicator, voltage_normalized));
+    }
+}
+
+impl ModuleInit<BBGt6nLights> for Gt6nLights {
+    fn init(&self, backbone: &mut BBGt6nLights) {
+        self.indicators.init(&mut backbone.indicators);
+    }
+}
+
+impl BackBoneResetInputOutput for BBGt6nLights {
+    fn reset(&mut self, reset_type: BackBoneResetType) {
+        self.indicators.reset(reset_type);
+    }
 }

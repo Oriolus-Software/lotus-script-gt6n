@@ -1,172 +1,106 @@
-use lotus_script::{
-    Script, log, script,
-    var::{get_var, set_var},
-    vehicle::{Axle, RailQuality},
+//! GT6N auf dem Backbone.
+//!
+//! Drin: Führerstand, 24-V-/600-V-Netz, Drehstromantrieb, Federspeicher, Magnetschiene, Licht,
+//! IBIS-Versorgung am Richtungswender und die Weitergabe der Weichenanforderung an Streckentrigger.
+//! Noch nicht: Türen, Zugbildung, Haltebremse. Anhalten geht über Federspeicher oder Magnetschiene.
+
+mod brakes;
+mod cockpit;
+mod electric;
+mod extras;
+mod interface;
+mod lights;
+mod traction;
+
+use lotus_extra::bb_system::{
+    BBElectricPositionDrive, BBElectricPowerRail, BBElectricTraction, BBTriggerCom, BBVehicle,
+    CommandMemory, ElectricPositionDrive, ElectricPowerRail, TriggerCom,
 };
+use lotus_script::{prelude::*, script};
 
-use crate::couplings::init_couplings;
+use crate::brakes::{BBGt6nBrakes, Gt6nBrakes};
+use crate::cockpit::{BBCockpit, Cockpit};
+use crate::electric::{Gt6nElectricIndices, build_electric};
+use crate::extras::Gt6nExtras;
+use crate::interface::Gt6nInterface;
+use crate::lights::{BBGt6nLights, Gt6nLights};
+use crate::traction::Gt6nTraction;
 
-pub mod cockpit;
-pub mod cockpit_types;
-pub mod couplings;
-pub mod doors;
-pub mod examples;
-pub mod input;
-pub mod lights;
-pub mod misc;
-pub mod passenger_elements;
-pub mod systems_interface;
-pub mod traction;
+type Gt6nScript = BBVehicle<Modules, Backbone, Gt6nExtras, Gt6nInterface>;
 
-script!(ScriptGt6n);
+script!(Gt6nScript);
 
-pub struct ScriptGt6n {}
+pub struct Modules {
+    pub cockpit: Cockpit,
+    pub electric: ElectricPowerRail<Gt6nElectricIndices>,
+    pub traction: Gt6nTraction,
+    pub brakes: Gt6nBrakes,
+    pub lights: Gt6nLights,
+    pub pantograph: ElectricPositionDrive,
+    pub switch_trigger: TriggerCom,
+}
 
-impl Default for ScriptGt6n {
+impl Default for Modules {
     fn default() -> Self {
-        log::info!("init -----------------------------");
-
-        log::info!("hi world!!!");
-
-        set_var("veh_number", "2144");
-
-        init_couplings();
-
-        Self {}
+        log::info!("GT6N Backbone");
+        Self {
+            cockpit: Cockpit::default(),
+            electric: build_electric(),
+            traction: Gt6nTraction::default(),
+            brakes: Gt6nBrakes::default(),
+            lights: Gt6nLights::default(),
+            pantograph: ElectricPositionDrive::new(
+                1.0 / 4.56,
+                1.0 / 5.60,
+                CommandMemory::Relay {
+                    run_voltage: 0.1,
+                    hold_voltage: 0.1,
+                },
+            )
+            .with_sounds("Snd_Panto_Up", "Snd_Panto_Dn")
+            .with_position_var("Pantograph_Pos"),
+            switch_trigger: TriggerCom,
+        }
     }
 }
 
-impl Script for ScriptGt6n {
-    fn init(&mut self) {
-        test_message();
-
-        // let mut t = Texture::create(TextureCreationOptions {
-        //     width: 256,
-        //     height: 256,
-        //     data: None,
-        //     mipmaps: true,
-        // });
-
-        // //-----------------------------------------
-
-        // t.apply_to("TexID_veh_number_black");
-
-        // //-----------------------------------------
-
-        // self.test_tex = Some(t);
-
-        //-----------------------------------------
-
-        log::info!(
-            "cockpit index: {:?}, module_slot_index: {:?}, module_slot_in_class_index: {:?}",
-            lotus_script::module::module_slot_cockpit_index(),
-            lotus_script::module::module_slot_index(),
-            lotus_script::module::module_slot_index_in_class_group(),
-        );
-    }
-
-    fn tick(&mut self) {
-        lotus_rt::tick();
-
-        // set_var("Snd_Traction_A", get_var::<f32>("M_Axle_N_0_1").abs());
-        // set_var("Snd_Traction_C", get_var::<f32>("M_Axle_N_1_1").abs());
-        // set_var("Snd_Traction_B", get_var::<f32>("M_Axle_N_2_0").abs());
-
-        // 1.0.set("Snd_Fiep_tief");
-
-        set_var("loadforce_Axle_N_1_1", 100000000.0);
-
-        set_var("v_Axle_mps_0_0_abs", get_var::<f32>("v_Axle_mps_0_0").abs());
-        set_var("v_Axle_mps_0_1_abs", get_var::<f32>("v_Axle_mps_0_1").abs());
-        set_var("v_Axle_mps_2_0_abs", get_var::<f32>("v_Axle_mps_2_0").abs());
-        set_var("v_Axle_mps_2_1_abs", get_var::<f32>("v_Axle_mps_2_1").abs());
-
-        // log::info!("B: {}", get_var::<f32>("ZStellung_B"));
-
-        weichensounds();
-
-        // if !self.written_tex {
-        //     self.test_tex
-        //         .as_mut()
-        //         .unwrap()
-        //         .add_action(TextureAction::DrawText {
-        //             font: ContentId {
-        //                 user_id: 3473612,
-        //                 sub_id: 893621505,
-        //             },
-        //             text: "Hallo".to_string(),
-        //             top_left: IVec2 { x: 20, y: 20 },
-        //             letter_spacing: 0,
-        //             full_color: Some(lotus_script::graphics::Color {
-        //                 r: 20,
-        //                 g: 20,
-        //                 b: 255,
-        //                 a: 255,
-        //             }),
-        //             alpha_mode: AlphaMode::Opaque,
-        //             target_rect: None,
-        //         });
-        //     self.written_tex = true;
-        // }
-    }
-
-    fn on_message(&mut self, msg: lotus_script::message::Message) {
-        log::info!("Message: {:?}", msg);
-        // process_message_rt_handler(msg);
-    }
+#[derive(Default)]
+pub struct Backbone {
+    pub cockpit: BBCockpit,
+    pub electric: BBElectricPowerRail,
+    pub traction: BBElectricTraction,
+    pub brakes: BBGt6nBrakes,
+    pub lights: BBGt6nLights,
+    pub pantograph: BBElectricPositionDrive,
+    pub switch_trigger: BBTriggerCom,
 }
 
-fn test_message() {
-    // if !Coupling::is_coupled(&Coupling::Front) {
-    //     lotus_script::prelude::send_message(
-    //         &messages::Light(20.0),
-    //         lotus_script::message::MessageTarget::Broadcast {
-    //             across_couplings: false,
-    //             include_self: false,
-    //         },
-    //     );
-    // }
-
-    // lotus_script::prelude::send_message(
-    //     &messages::Batteryvoltage::On(1.0),
-    //     lotus_script::message::MessageTarget::Broadcast {
-    //         across_couplings: true,
-    //         include_self: true,
-    //     },
-    // );
-
-    // lotus_script::prelude::send_message(
-    //     &messages::PowerSignal::On {
-    //         quickstart: false,
-    //         cabin_id: messages::PowerSignalCabin::ACab,
-    //     },
-    //     lotus_script::message::MessageTarget::Broadcast {
-    //         across_couplings: true,
-    //         include_self: true,
-    //     },
-    // );
-}
-
-fn weichensounds() {
-    let (Ok(axle_0), Ok(axle_1)) = (Axle::get(0, 0), Axle::get(0, 1)) else {
-        log::error!("Axle 0, 0 or 0, 1 not found");
-        return;
-    };
-
-    let (quality_a, quality_b) = (axle_0.rail_quality(), axle_1.rail_quality());
-
-    if quality_a == RailQuality::FroggySmooth
-        || quality_b == RailQuality::FroggySmooth
-        || quality_a == RailQuality::FroggyRough
-        || quality_b == RailQuality::FroggyRough
-        || quality_a == RailQuality::FlatGroove
-        || quality_b == RailQuality::FlatGroove
-    {
-        set_var("Snd_Rumpeln_Weiche1", 1.0);
-    } else {
-        set_var("Snd_Rumpeln_Weiche1", 0.0);
+lotus_extra::bb_modules! {
+    Modules => Backbone {
+        tick {
+            cockpit => cockpit;
+            brakes => brakes;
+            traction => traction;
+            electric => electric;
+            pantograph => pantograph;
+        }
+        init {
+            cockpit => cockpit;
+            electric => electric;
+            traction => traction;
+            brakes => brakes;
+            lights => lights;
+            pantograph => pantograph;
+            switch_trigger => switch_trigger;
+        }
+        on_action {
+            cockpit => cockpit;
+        }
+        on_message {
+            switch_trigger => switch_trigger;
+        }
+        reset {
+            cockpit, electric, traction, brakes, lights, pantograph, switch_trigger
+        }
     }
-
-    let v = get_var::<f32>("v_Axle_mps_0_0");
-    set_var("Snd_Rumpeln_Pitch", 0.9 + v.abs() / 18.0);
 }

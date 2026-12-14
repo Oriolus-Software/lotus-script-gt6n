@@ -1,474 +1,705 @@
-use lotus_rt_extra::{
-    cockpit_simple::{
-        ButtonInOutProperties, ButtonInOutState, ButtonProperties,
-        ButtonTwoSidedSpringLoadedProperties, ButtonTwoSidedSpringLoadedState,
-        StepSwitchInputToggle, StepSwitchProperties, SwitchProperties, button_inout, std_button,
-        step_switch, switch, switch_twosided_springloaded,
+//! Führerstand A und Heckfahrschalter. Schlüssel liegt in genau einem der beiden Schlösser.
+
+use lotus_extra::bb_system::{
+    BBCombinedController, CombinedController, CombinedControllerMode, StdCombinedProperties,
+    basic::{
+        BBSimple, BackBone, BackBoneReset, BackBoneResetInputOutput, BackBoneResetType, ModuleInit,
+        ModuleOnAction, ModuleTick,
     },
-    drive_control::{SollwertgeberProperties, sollwertgeber},
-    input::InputEvent,
-    shared::Shared,
+    cockpit::{
+        BBButton, BBLatchingPushButton, BBStepSwitch, BBToken, Button, ButtonBehaviour,
+        LatchingPushButton, StepSwitch, StepSwitchInputSet, StepSwitchSpringLoaded, StepSwitchStep,
+        Token, TokenPosition,
+    },
+    cockpit_enhanced::IndicatorSwitchState,
 };
+use lotus_extra::input::{InputEvent, filter_action_event};
+use lotus_script::{action::ActionEvent, input::ActionStateKind, var::set_var};
 
-use crate::cockpit_types::{
-    BackDriveSwitch, BlinkerSwitch, DoorSwitch, OutsideLightSwitch, RichtungswenderState,
-};
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeySlot {
+    #[default]
+    Front,
+    Rear,
+}
 
-#[derive(Debug, Clone)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Richtungswender {
+    O,
+    I,
+    V,
+    R,
+}
+
+impl Default for Richtungswender {
+    fn default() -> Self {
+        Self::I
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Momentary {
+    Down,
+    #[default]
+    Center,
+    Up,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Aussenlicht {
+    #[default]
+    Off,
+    Stand,
+    Abblend,
+    Fern,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RearDrive {
+    Drive,
+    Neutral,
+    #[default]
+    Brake,
+    MaxBrake,
+}
+
 pub struct Cockpit {
-    pub lightcheck: Shared<bool>,
-    pub schloss: Shared<bool>,
-    pub richtungswender: Shared<RichtungswenderState>,
-    pub sollwertgeber: Shared<f32>,
-    pub sifa_sollwertgeber: Shared<bool>,
-    pub pantograph: Shared<ButtonTwoSidedSpringLoadedState>,
-    pub hauptschalter: Shared<ButtonTwoSidedSpringLoadedState>,
-    pub federspeicher_overwrite: Shared<ButtonInOutState>,
-    pub sanden: Shared<bool>,
-    pub mg_bremse: Shared<bool>,
-    pub beleuchtung_aussen: Shared<OutsideLightSwitch>,
-    pub beleuchtung_fahrerraum: Shared<i8>,
-    pub beleuchtung_fahrgastraum: Shared<bool>,
-    pub blinker: Shared<BlinkerSwitch>,
-    pub warnblinker: Shared<ButtonInOutState>,
-    pub klingel: Shared<bool>,
-    pub tueren: Shared<DoorSwitch>,
-    pub kinderwagen: Shared<bool>,
-    pub rollstuhl: Shared<bool>,
-    pub sifa: Shared<bool>,
-    pub scheibenwischer: Shared<i8>,
-    pub sprechstelle: Shared<ButtonTwoSidedSpringLoadedState>,
-    pub zugbildung: Shared<i8>,
-    pub lm_check: Shared<bool>,
-    pub lm_federspeicher: Shared<bool>,
-    pub lm_fernlicht: Shared<bool>,
-    pub lm_blinker_rechts: Shared<bool>,
-    pub lm_blinker_links: Shared<bool>,
-    pub lm_warnblinker: Shared<bool>,
-    pub lm_doors_closed: Shared<bool>,
-    pub lm_haltewunsch: Shared<bool>,
-    pub lm_kinderwagen: Shared<bool>,
-    pub lm_rollstuhl: Shared<bool>,
-    pub lm_schienenbremse: Shared<bool>,
-    pub lm_sifa: Shared<bool>,
-    pub lm_sprechstelle: Shared<bool>,
-    pub lm_hauptschalter: Shared<bool>,
-    pub lm_notstart: Shared<bool>,
-    pub lm_notablegen: Shared<bool>,
+    key: Token<KeySlot>,
+    schloss_front: Button,
+    schloss_rear: Button,
+    richtungswender: StepSwitch<Richtungswender>,
+    sollwertgeber: CombinedController<CombinedControllerMode>,
+    rear_drive: StepSwitch<RearDrive>,
+    pantograph: StepSwitch<Momentary>,
+    hauptschalter: StepSwitch<Momentary>,
+    ks_block: Button,
+    federspeicher_release: LatchingPushButton,
+    mg_brake: Button,
+    aussenlicht: StepSwitch<Aussenlicht>,
+    blinker: StepSwitch<IndicatorSwitchState>,
+    blinker_rear: StepSwitch<IndicatorSwitchState>,
+    warnblinker: LatchingPushButton,
+    innenlicht: Button,
+    fstbel: StepSwitch<i8>,
+    bell: Button,
+    bell_rear: Button,
+    lamp_test: Button,
 }
 
-#[derive(Debug, Clone)]
-pub struct CockpitRear {
-    pub schloss: Shared<bool>,
-    pub fahrschalter: Shared<BackDriveSwitch>,
-    pub klingel: Shared<bool>,
-    pub blinker: Shared<BlinkerSwitch>,
-    pub tuer_4: Shared<bool>,
-    pub lm_blinker_rechts: Shared<bool>,
-    pub lm_blinker_links: Shared<bool>,
-}
-
-pub fn add_cockpit(voltage_r: Shared<f32>) -> Cockpit {
-    let gt6n_button = |input_event: &str, animation_var: &str| -> Shared<bool> {
-        std_button(
-            ButtonProperties::builder()
-                .input_event(InputEvent::new(input_event, 0))
-                .animation_var(animation_var)
-                .sound_on("Snd_CP_A_BtnDn")
-                .sound_off("Snd_CP_A_BtnUp")
-                .build(),
-        )
-    };
-
-    let rw_lock = Shared::new(false);
-    let schloss_lock = Shared::new(false);
-
-    let schloss = switch(
-        SwitchProperties::builder()
-            .input_event_on(InputEvent::new("Key_Reverser_L", 0))
-            .input_event_off(InputEvent::new("Key_Reverser_R", 0))
-            .animation_var("Schluessel_A_RW_turned")
-            .standard_position(true)
-            .locked(schloss_lock.clone())
-            .build(),
-    );
-
-    let richtungswender = step_switch::<RichtungswenderState>(
-        StepSwitchProperties::builder()
-            .input_event_plus(InputEvent::new("ReverserPlus", 0))
-            .input_event_minus(InputEvent::new("ReverserMinus", 0))
-            .animation_var("A_CP_Richtungswender")
-            .position_min(RichtungswenderState::O)
-            .position_max(RichtungswenderState::R)
-            .locked(rw_lock.or(&schloss.invert()).clone())
-            .sound("Snd_CP_A_Reverser")
-            .standard_position(RichtungswenderState::I)
-            .build(),
-        None::<fn() -> RichtungswenderState>,
-        None::<fn() -> RichtungswenderState>,
-    );
-
-    richtungswender
-        .process(|f| !matches!(f, RichtungswenderState::O | RichtungswenderState::I))
-        .forward(&schloss_lock);
-
-    let sollwertgeber = sollwertgeber(
-        SollwertgeberProperties::builder()
-            .animation("A_CP_Sollwertgeber")
-            .lock(richtungswender.process(|state| {
-                matches!(state, RichtungswenderState::O | RichtungswenderState::I)
-            }))
-            .speed((1.0, 5.0, 20.0))
-            .rw_lock(rw_lock.clone())
-            .input_events((
-                InputEvent::new("Throttle", 0),
-                InputEvent::new("Neutral", 0),
-                InputEvent::new("Brake", 0),
-                InputEvent::new("MaxBrake", 0),
-            ))
-            .sounds((
-                "Snd_CP_A_SWG_NotchNeutral".to_string(),
-                "Snd_CP_A_SWG_End".to_string(),
-                "Snd_CP_A_SWG_NotchOther".to_string(),
-            ))
-            .build(),
-    );
-
-    let lm_check = Shared::new(false);
-
-    let std_lm = |variable: &str| -> Shared<bool> {
-        let value = Shared::default();
-        value
-            .or(&lm_check)
-            .to_float()
-            .multiply_shared(&voltage_r)
-            .var_writer(variable);
-        // value.set(false);
-        value
-    };
-
-    let state = Cockpit {
-        richtungswender,
-        sollwertgeber,
-
-        sifa_sollwertgeber: std_button(
-            ButtonProperties::builder()
-                .input_event(InputEvent::new("HoldToRun", 0))
-                .animation_var("A_CP_Sollwertgeber_SiFa")
-                .sound_on("Snd_CP_A_SWG_SiFa_Dn")
-                .sound_off("Snd_CP_A_SWG_SiFa_Up")
-                .build(),
-        ),
-
-        lm_check: lm_check.clone(),
-
-        sanden: gt6n_button("Sanding", "A_CP_TS_Sanden"),
-        mg_bremse: gt6n_button("RailBrake", "A_CP_TS_MgBremse"),
-        klingel: gt6n_button("Bell1", "A_CP_TS_Klingel"),
-        kinderwagen: gt6n_button("ResetBuggy", "A_CP_TS_KiWa"),
-        rollstuhl: gt6n_button("ResetWheelchair", "A_CP_TS_Rolli"),
-        sifa: gt6n_button("HoldToRun_Btn", "A_CP_TS_SiFa"),
-        lightcheck: gt6n_button("Lightcheck", "A_CP_TS_Lampentest"),
-
-        pantograph: switch_twosided_springloaded(
-            ButtonTwoSidedSpringLoadedProperties::builder()
-                .input_event_minus(InputEvent::new("PantographDn", 0))
-                .input_event_plus(InputEvent::new("PantographUp", 0))
-                .animation_var("A_CP_SW_Pantograph")
-                .sound_on("Snd_CP_A_RotBtnOn")
-                .sound_off("Snd_CP_A_RotBtnOff")
-                .build(),
-        ),
-        hauptschalter: switch_twosided_springloaded(
-            ButtonTwoSidedSpringLoadedProperties::builder()
-                .input_event_minus(InputEvent::new("HighVoltageMainSwitchOff", 0))
-                .input_event_plus(InputEvent::new("HighVoltageMainSwitchOn", 0))
-                .animation_var("A_CP_SW_Hauptschalter")
-                .sound_on("Snd_CP_A_RotBtnOn")
-                .sound_off("Snd_CP_A_RotBtnOff")
-                .build(),
-        ),
-
-        federspeicher_overwrite: button_inout(
-            ButtonInOutProperties::builder()
-                .input_event(InputEvent::new("FspDeactiveToggle", 0))
-                .animation_var("A_CP_TS_Fsp")
-                .sound_on("Snd_CP_A_BtnDn")
-                .sound_off("Snd_CP_A_BtnUp")
-                .build(),
-        ),
-        schloss,
-        beleuchtung_aussen: step_switch::<OutsideLightSwitch>(
-            StepSwitchProperties::builder()
-                .input_event_minus(InputEvent::new("FrontLightMinus", 0))
-                .input_event_plus(InputEvent::new("FrontLightPlus", 0))
-                .position_min(OutsideLightSwitch::Off)
-                .position_max(OutsideLightSwitch::Fern)
-                .animation_var("A_CP_SW_Aussenbel")
-                .sound("Snd_CP_A_Switch")
-                .build(),
-            None::<fn() -> OutsideLightSwitch>,
-            None::<fn() -> OutsideLightSwitch>,
-        ),
-        blinker: step_switch::<BlinkerSwitch>(
-            StepSwitchProperties::builder()
-                .input_event_minus(InputEvent::new("IndicatorToLeft", 0))
-                .input_event_plus(InputEvent::new("IndicatorToRight", 0))
-                .input_events_set(vec![
-                    StepSwitchInputToggle::builder()
-                        .input_event(InputEvent::new("IndicatorLeft", 0))
-                        .set(BlinkerSwitch::Left)
-                        .build(),
-                    StepSwitchInputToggle::builder()
-                        .input_event(InputEvent::new("IndicatorOff", 0))
-                        .set(BlinkerSwitch::Off)
-                        .build(),
-                    StepSwitchInputToggle::builder()
-                        .input_event(InputEvent::new("IndicatorRight", 0))
-                        .set(BlinkerSwitch::Right)
-                        .build(),
-                ])
-                .position_min(BlinkerSwitch::Left)
-                .position_max(BlinkerSwitch::Right)
-                .animation_var("A_CP_SW_Blinker")
-                .sound("Snd_CP_A_Switch")
-                .build(),
-            None::<fn() -> BlinkerSwitch>,
-            None::<fn() -> BlinkerSwitch>,
-        ),
-        warnblinker: button_inout(
-            ButtonInOutProperties::builder()
-                .input_event(InputEvent::new("IndicatorWarn", 0))
-                .animation_var("A_CP_TS_Warnblinker")
-                .sound_on("Snd_CP_A_BtnDn")
-                .sound_off("Snd_CP_A_BtnUp")
-                .build(),
-        ),
-
-        beleuchtung_fahrgastraum: switch(
-            SwitchProperties::builder()
-                .input_event_toggle(InputEvent::new("CabinLightToggle", 0))
-                .animation_var("A_CP_SW_Innenbel")
-                .sound_switch_off("Snd_CP_A_Switch")
-                .sound_switch_on("Snd_CP_A_Switch")
-                .build(),
-        ),
-        beleuchtung_fahrerraum: step_switch(
-            StepSwitchProperties::builder()
-                .input_event_minus(InputEvent::new("CockpitLightMinus", 0))
-                .input_event_plus(InputEvent::new("CockpitLightPlus", 0))
-                .input_events_set(vec![
-                    StepSwitchInputToggle::builder()
-                        .input_event(InputEvent::new("CockpitLightToggle", 0))
-                        .set(2)
-                        .set_else(0)
-                        .build(),
-                ])
-                .position_min(0)
-                .position_max(2)
-                .animation_var("A_CP_SW_Fstbel")
-                .sound("Snd_CP_A_Switch")
-                .build(),
-            None::<fn() -> i8>,
-            None::<fn() -> i8>,
-        ),
-
-        tueren: step_switch::<DoorSwitch>(
-            StepSwitchProperties::builder()
-                .input_event_plus(InputEvent::new("DoorsPlus", 0))
-                .input_event_minus(InputEvent::new("DoorsMinus", 0))
-                .input_events_set(vec![
-                    StepSwitchInputToggle::builder()
-                        .input_event(InputEvent::new("DoorAllOpen", 0))
-                        .set(DoorSwitch::Open)
-                        .build(),
-                    StepSwitchInputToggle::builder()
-                        .input_event(InputEvent::new("DoorAllClose", 0))
-                        .set(DoorSwitch::Closed)
-                        .build(),
-                ])
-                .position_min(DoorSwitch::Tuer1)
-                .position_max(DoorSwitch::Open)
-                .position_min_is_springloaded(true)
-                .animation_var("A_CP_SW_Tueren")
-                .sound("Snd_CP_A_Switch")
-                .build(),
-            None::<fn() -> DoorSwitch>,
-            None::<fn() -> DoorSwitch>,
-        ),
-
-        scheibenwischer: step_switch(
-            StepSwitchProperties::builder()
-                .input_event_minus(InputEvent::new("WiperMinus", 0))
-                .input_event_plus(InputEvent::new("WiperPlus", 0))
-                .position_min(0)
-                .position_max(3)
-                .animation_var("A_CP_SW_Wischer")
-                .sound("Snd_CP_A_Switch")
-                .build(),
-            None::<fn() -> i8>,
-            None::<fn() -> i8>,
-        ),
-        sprechstelle: switch_twosided_springloaded(
-            ButtonTwoSidedSpringLoadedProperties::builder()
-                .input_event_minus(InputEvent::new("SprechstelleClear", 0))
-                .input_event_plus(InputEvent::new("SprechstelleSpeak", 0))
-                .animation_var("A_CP_SW_Sprechstelle")
-                .sound_on("Snd_CP_A_RotBtnOn")
-                .sound_off("Snd_CP_A_RotBtnOff")
-                .build(),
-        ),
-        zugbildung: step_switch(
-            StepSwitchProperties::builder()
-                .input_event_minus(InputEvent::new("ZugbildungMinus", 0))
-                .input_event_plus(InputEvent::new("ZugbildungPlus", 0))
-                .position_min(-1)
-                .position_max(1)
-                .animation_var("A_CP_SW_Zugbildung")
-                .sound("Snd_CP_A_Switch")
-                .build(),
-            None::<fn() -> i8>,
-            None::<fn() -> i8>,
-        ),
-
-        lm_federspeicher: std_lm("A_LM_FSp"),
-
-        lm_fernlicht: std_lm("A_LM_Fernlicht"),
-
-        lm_blinker_rechts: std_lm("A_LM_BlinkerRechts"),
-        lm_blinker_links: std_lm("A_LM_BlinkerLinks"),
-        lm_warnblinker: std_lm("A_LM_Warnblinken"),
-
-        lm_doors_closed: std_lm("A_LM_DoorsClosed"),
-        lm_haltewunsch: std_lm("A_LM_Haltewunsch"),
-        lm_kinderwagen: std_lm("A_LM_Kinderwagen"),
-        lm_rollstuhl: std_lm("A_LM_Rollstuhl"),
-
-        lm_schienenbremse: std_lm("A_LM_Schienenbremse"),
-        lm_sifa: std_lm("A_LM_Sifa"),
-        lm_sprechstelle: std_lm("A_LM_Sprechstelle"),
-        lm_hauptschalter: std_lm("A_LM_Hauptschalter"),
-        lm_notstart: std_lm("A_LM_Notstart"),
-        lm_notablegen: std_lm("A_LM_Notablegen"),
-    };
-
-    state.lm_doors_closed.trigger_sound("Snd_CP_A_DoorsClosed");
-
-    state
-}
-
-pub fn add_cockpit_rear(voltage_r: Shared<f32>) -> CockpitRear {
-    let schloss_lock = Shared::new(false);
-
-    let gt6n_button = |input_event: &str, animation_var: &str| -> Shared<bool> {
-        std_button(
-            ButtonProperties::builder()
-                .input_event(InputEvent::new(input_event, 1))
-                .animation_var(animation_var)
-                .sound_on("Snd_CP_B_BtnDn")
-                .sound_off("Snd_CP_B_BtnUp")
-                .build(),
-        )
-    };
-
-    let std_lm = |variable: &str| -> Shared<bool> {
-        let value = Shared::default();
-        value
-            .to_float()
-            .multiply_shared(&voltage_r)
-            .var_writer(variable);
-        // value.set(false);
-        value
-    };
-
-    CockpitRear {
-        schloss: switch(
-            SwitchProperties::builder()
-                .input_event_on(InputEvent::new("Key_Reverser_L", 1))
-                .input_event_off(InputEvent::new("Key_Reverser_R", 1))
-                .animation_var("Schluessel_H_turned")
-                .standard_position(false)
-                .locked(schloss_lock.clone())
-                .build(),
-        ),
-        fahrschalter: step_switch(
-            StepSwitchProperties::builder()
-                .input_event_minus(InputEvent::new("ThrottleLeaverPlus", 1))
-                .input_event_plus(InputEvent::new("ThrottleLeaverMinus", 1))
-                .input_events_set(vec![
-                    StepSwitchInputToggle::builder()
-                        .input_event(InputEvent::new("Throttle", 1))
-                        .set(BackDriveSwitch::Drive)
-                        .build(),
-                    StepSwitchInputToggle::builder()
-                        .input_event(InputEvent::new("Neutral", 1))
-                        .set(BackDriveSwitch::Neutral)
-                        .build(),
-                    StepSwitchInputToggle::builder()
-                        .input_event(InputEvent::new("Brake", 1))
-                        .set(BackDriveSwitch::Brake)
-                        .build(),
-                    StepSwitchInputToggle::builder()
-                        .input_event(InputEvent::new("MaxBrake", 1))
-                        .set(BackDriveSwitch::MaxBrake)
-                        .build(),
-                ])
-                .position_min(BackDriveSwitch::Drive)
-                .position_max(BackDriveSwitch::MaxBrake)
-                .animation_var("B_CP_SW_Fahren")
-                .sound("Snd_CP_B_Switch")
-                .position_min_is_springloaded(true)
-                .build(),
-            None::<fn() -> BackDriveSwitch>,
-            None::<fn() -> BackDriveSwitch>,
-        ),
-        klingel: gt6n_button("Bell1", "B_CP_TS_Klingel"),
-        blinker: step_switch::<BlinkerSwitch>(
-            StepSwitchProperties::builder()
-                .input_event_minus(InputEvent::new("IndicatorToLeft", 1))
-                .input_event_plus(InputEvent::new("IndicatorToRight", 1))
-                .input_events_set(vec![
-                    StepSwitchInputToggle::builder()
-                        .input_event(InputEvent::new("IndicatorLeft", 1))
-                        .set(BlinkerSwitch::Left)
-                        .build(),
-                    StepSwitchInputToggle::builder()
-                        .input_event(InputEvent::new("IndicatorRight", 1))
-                        .set(BlinkerSwitch::Right)
-                        .build(),
-                ])
-                .position_min(BlinkerSwitch::Left)
-                .position_max(BlinkerSwitch::Right)
-                .animation_var("B_CP_SW_Blinker")
-                .sound("Snd_CP_B_Switch")
-                .build(),
-            None::<fn() -> BlinkerSwitch>,
-            None::<fn() -> BlinkerSwitch>,
-        ),
-        tuer_4: gt6n_button("Door4Toggle", "B_CP_TS_Tuer4"),
-        lm_blinker_rechts: std_lm("B_LM_BlinkerRechts"),
-        lm_blinker_links: std_lm("B_LM_BlinkerLinks"),
-    }
-}
-
-impl From<RichtungswenderState> for i8 {
-    fn from(val: RichtungswenderState) -> Self {
-        match val {
-            RichtungswenderState::O => 0,
-            RichtungswenderState::I => 1,
-            RichtungswenderState::V => 2,
-            RichtungswenderState::R => 3,
+impl Default for Cockpit {
+    fn default() -> Self {
+        Self {
+            key: Token::default()
+                .add_position(
+                    TokenPosition::new(KeySlot::Front)
+                        .with_input_activate(InputEvent::new("InsertKey_Reverser", 0))
+                        .with_input_deactivate(InputEvent::new("Key_Reverser_R", 0))
+                        .with_visibility("Schluessel_A_RW")
+                        .with_sound_activate("Snd_CP_A_KeyIn")
+                        .with_sound_deactivate("Snd_CP_A_KeyOut"),
+                )
+                .add_position(
+                    TokenPosition::new(KeySlot::Rear)
+                        .with_input_activate(InputEvent::new("InsertKey_Reverser", 1))
+                        .with_input_deactivate(InputEvent::new("Key_Reverser_R", 1))
+                        .with_visibility("Schluessel_H")
+                        .with_sound_activate("Snd_CP_B_KeyIn")
+                        .with_sound_deactivate("Snd_CP_B_KeyOut"),
+                ),
+            schloss_front: Button::new(ButtonBehaviour::OnOff)
+                .with_position_var(("Schluessel_A_RW_turned", 1.0))
+                .with_sound_press("Snd_CP_A_Reverser")
+                .with_sound_release("Snd_CP_A_Reverser")
+                .with_input_set_on(InputEvent::new("Key_Reverser_L", 0))
+                .with_input_set_off(InputEvent::new("Key_Reverser_R", 0)),
+            schloss_rear: Button::new(ButtonBehaviour::OnOff)
+                .with_position_var(("Schluessel_H_turned", 1.0))
+                .with_sound_press("Snd_CP_B_Switch")
+                .with_sound_release("Snd_CP_B_Switch")
+                .with_input_set_on(InputEvent::new("Key_Reverser_L", 1))
+                .with_input_set_off(InputEvent::new("Key_Reverser_R", 1)),
+            richtungswender: StepSwitch::default()
+                .add_step(notch(
+                    Richtungswender::O,
+                    "A_CP_Richtungswender",
+                    0.0,
+                    "Snd_CP_A_Reverser",
+                ))
+                .add_step(notch(
+                    Richtungswender::I,
+                    "A_CP_Richtungswender",
+                    29.0,
+                    "Snd_CP_A_Reverser",
+                ))
+                .add_step(notch(
+                    Richtungswender::V,
+                    "A_CP_Richtungswender",
+                    58.0,
+                    "Snd_CP_A_Reverser",
+                ))
+                .add_step(notch(
+                    Richtungswender::R,
+                    "A_CP_Richtungswender",
+                    135.0,
+                    "Snd_CP_A_Reverser",
+                ))
+                .with_input_plus(InputEvent::new("ReverserPlus", 0))
+                .with_input_minus(InputEvent::new("ReverserMinus", 0))
+                .add_input_set(set_step("Reverser0", 0, Richtungswender::O))
+                .add_input_set(set_step("ReverserI", 0, Richtungswender::I))
+                .add_input_set(set_step("ReverserV", 0, Richtungswender::V))
+                .add_input_set(set_step("ReverserR", 0, Richtungswender::R)),
+            sollwertgeber: CombinedController::std_combined(
+                StdCombinedProperties::gt6n(0)
+                    .with_position_var("A_CP_Sollwertgeber")
+                    .with_sounds(
+                        "Snd_CP_A_SWG_NotchOther",
+                        "Snd_CP_A_SWG_End",
+                        "Snd_CP_A_SWG_NotchNeutral",
+                    ),
+            ),
+            rear_drive: StepSwitch::default()
+                .add_step(notch_spring(
+                    RearDrive::Drive,
+                    "B_CP_SW_Fahren",
+                    1.0,
+                    "Snd_CP_B_Switch",
+                    StepSwitchSpringLoaded::On(1),
+                ))
+                .add_step(notch(
+                    RearDrive::Neutral,
+                    "B_CP_SW_Fahren",
+                    0.0,
+                    "Snd_CP_B_Switch",
+                ))
+                .add_step(notch(
+                    RearDrive::Brake,
+                    "B_CP_SW_Fahren",
+                    -1.0,
+                    "Snd_CP_B_Switch",
+                ))
+                .add_step(notch(
+                    RearDrive::MaxBrake,
+                    "B_CP_SW_Fahren",
+                    -2.0,
+                    "Snd_CP_B_Switch",
+                ))
+                .with_input_minus(InputEvent::new("ThrottleLeaverPlus", 1))
+                .with_input_plus(InputEvent::new("ThrottleLeaverMinus", 1))
+                .add_input_set(set_step("Throttle", 1, RearDrive::Drive))
+                .add_input_set(set_step("Neutral", 1, RearDrive::Neutral))
+                .add_input_set(set_step("Brake", 1, RearDrive::Brake))
+                .add_input_set(set_step("MaxBrake", 1, RearDrive::MaxBrake)),
+            pantograph: momentary(
+                "A_CP_SW_Pantograph",
+                "PantographDn",
+                "PantographUp",
+                "Snd_CP_A_RotBtnOn",
+                "Snd_CP_A_RotBtnOff",
+            ),
+            hauptschalter: momentary(
+                "A_CP_SW_Hauptschalter",
+                "HighVoltageMainSwitchOff",
+                "HighVoltageMainSwitchOn",
+                "Snd_CP_A_RotBtnOn",
+                "Snd_CP_A_RotBtnOff",
+            ),
+            ks_block: Button::new(ButtonBehaviour::OnOff)
+                .with_position_var(("A_CP_KS_HS1_Antrieb", 1.0))
+                .with_sound_press("Snd_CP_A_Switch")
+                .with_sound_release("Snd_CP_A_Switch")
+                .with_input(InputEvent::new("KS_HS1_Antrieb_Toggle", 0)),
+            federspeicher_release: LatchingPushButton::new()
+                .with_position_var("A_CP_TS_Fsp")
+                .with_sound_press("Snd_CP_A_BtnDn")
+                .with_sound_release("Snd_CP_A_BtnUp")
+                .with_input(InputEvent::new("FspDeactiveToggle", 0)),
+            mg_brake: Button::new(ButtonBehaviour::SpringLoaded)
+                .with_position_var(("A_CP_TS_MgBremse", 1.0))
+                .with_sound_press("Snd_CP_A_BtnDn")
+                .with_sound_release("Snd_CP_A_BtnUp")
+                .with_input(InputEvent::new("RailBrake", 0)),
+            aussenlicht: StepSwitch::default()
+                .add_step(notch(
+                    Aussenlicht::Off,
+                    "A_CP_SW_Aussenbel",
+                    0.0,
+                    "Snd_CP_A_Switch",
+                ))
+                .add_step(notch(
+                    Aussenlicht::Stand,
+                    "A_CP_SW_Aussenbel",
+                    1.0,
+                    "Snd_CP_A_Switch",
+                ))
+                .add_step(notch(
+                    Aussenlicht::Abblend,
+                    "A_CP_SW_Aussenbel",
+                    2.0,
+                    "Snd_CP_A_Switch",
+                ))
+                .add_step(notch(
+                    Aussenlicht::Fern,
+                    "A_CP_SW_Aussenbel",
+                    3.0,
+                    "Snd_CP_A_Switch",
+                ))
+                .with_input_plus(InputEvent::new("FrontLightPlus", 0))
+                .with_input_minus(InputEvent::new("FrontLightMinus", 0))
+                .add_input_set(set_step("FrontLightOff", 0, Aussenlicht::Off))
+                .add_input_set(set_step("FrontLightPark", 0, Aussenlicht::Stand))
+                .add_input_set(set_step("FrontLightDim", 0, Aussenlicht::Abblend))
+                .add_input_set(set_step("FrontLightFull", 0, Aussenlicht::Fern)),
+            blinker: blinker_switch(0),
+            blinker_rear: blinker_switch(1),
+            warnblinker: LatchingPushButton::new()
+                .with_position_var("A_CP_TS_Warnblinker")
+                .with_sound_press("Snd_CP_A_BtnDn")
+                .with_sound_release("Snd_CP_A_BtnUp")
+                .with_input(InputEvent::new("IndicatorWarn", 0)),
+            innenlicht: Button::new(ButtonBehaviour::OnOff)
+                .with_position_var(("A_CP_SW_Innenbel", 1.0))
+                .with_sound_press("Snd_CP_A_Switch")
+                .with_sound_release("Snd_CP_A_Switch")
+                .with_input(InputEvent::new("CabinLightToggle", 0)),
+            fstbel: StepSwitch::default()
+                .add_step(notch(0, "A_CP_SW_Fstbel", 0.0, "Snd_CP_A_Switch"))
+                .add_step(notch(1, "A_CP_SW_Fstbel", 1.0, "Snd_CP_A_Switch"))
+                .add_step(notch(2, "A_CP_SW_Fstbel", 2.0, "Snd_CP_A_Switch"))
+                .with_input_plus(InputEvent::new("CockpitLightPlus", 0))
+                .with_input_minus(InputEvent::new("CockpitLightMinus", 0)),
+            bell: hold_button(
+                "Bell1",
+                0,
+                "A_CP_TS_Klingel",
+                "Snd_CP_A_BtnDn",
+                "Snd_CP_A_BtnUp",
+            ),
+            bell_rear: hold_button(
+                "Bell1",
+                1,
+                "B_CP_TS_Klingel",
+                "Snd_CP_B_BtnDn",
+                "Snd_CP_B_BtnUp",
+            ),
+            lamp_test: hold_button(
+                "Lightcheck",
+                0,
+                "A_CP_TS_Lampentest",
+                "Snd_CP_A_BtnDn",
+                "Snd_CP_A_BtnUp",
+            ),
         }
     }
 }
 
-impl From<i8> for RichtungswenderState {
-    fn from(value: i8) -> Self {
-        match value {
-            1 => RichtungswenderState::I,
-            2 => RichtungswenderState::V,
-            3 => RichtungswenderState::R,
-            _ => RichtungswenderState::O,
+fn notch<T>(value: T, var: &str, pos: f32, sound: &str) -> StepSwitchStep<T> {
+    notch_spring(value, var, pos, sound, StepSwitchSpringLoaded::Off)
+}
+
+fn notch_spring<T>(
+    value: T,
+    var: &str,
+    pos: f32,
+    sound: &str,
+    spring: StepSwitchSpringLoaded,
+) -> StepSwitchStep<T> {
+    StepSwitchStep::new(
+        value,
+        Button::new(ButtonBehaviour::OneWay)
+            .with_position_var((var, pos))
+            .with_sound_press(sound)
+            .with_no_position_reset(),
+        spring,
+    )
+}
+
+fn set_step<T>(input: &str, cockpit: usize, step: T) -> StepSwitchInputSet<T> {
+    StepSwitchInputSet {
+        input: InputEvent::new(input, cockpit),
+        step,
+    }
+}
+
+fn momentary(
+    var: &str,
+    down: &str,
+    up: &str,
+    sound_press: &str,
+    sound_release: &str,
+) -> StepSwitch<Momentary> {
+    StepSwitch::default()
+        .add_step(notch_spring(
+            Momentary::Down,
+            var,
+            -1.0,
+            sound_press,
+            StepSwitchSpringLoaded::On(1),
+        ))
+        .add_step(StepSwitchStep::new(
+            Momentary::Center,
+            Button::new(ButtonBehaviour::OneWay)
+                .with_position_var((var, 0.0))
+                .with_sound_press(sound_release)
+                .with_no_position_reset(),
+            StepSwitchSpringLoaded::Off,
+        ))
+        .add_step(notch_spring(
+            Momentary::Up,
+            var,
+            1.0,
+            sound_press,
+            StepSwitchSpringLoaded::On(-1),
+        ))
+        .add_input_set(set_step(down, 0, Momentary::Down))
+        .add_input_set(set_step(up, 0, Momentary::Up))
+}
+
+fn blinker_switch(cockpit: usize) -> StepSwitch<IndicatorSwitchState> {
+    StepSwitch::default()
+        .add_step(notch(
+            IndicatorSwitchState::Left,
+            blinker_var(cockpit),
+            0.0,
+            switch_sound(cockpit),
+        ))
+        .add_step(notch(
+            IndicatorSwitchState::Off,
+            blinker_var(cockpit),
+            1.0,
+            switch_sound(cockpit),
+        ))
+        .add_step(notch(
+            IndicatorSwitchState::Right,
+            blinker_var(cockpit),
+            2.0,
+            switch_sound(cockpit),
+        ))
+        .with_input_minus(InputEvent::new("IndicatorToLeft", cockpit))
+        .with_input_plus(InputEvent::new("IndicatorToRight", cockpit))
+        .add_input_set(set_step("IndicatorOff", cockpit, IndicatorSwitchState::Off))
+}
+
+fn blinker_var(cockpit: usize) -> &'static str {
+    if cockpit == 0 {
+        "A_CP_SW_Blinker"
+    } else {
+        "B_CP_SW_Blinker"
+    }
+}
+
+fn switch_sound(cockpit: usize) -> &'static str {
+    if cockpit == 0 {
+        "Snd_CP_A_Switch"
+    } else {
+        "Snd_CP_B_Switch"
+    }
+}
+
+fn hold_button(input: &str, cockpit: usize, var: &str, down: &str, up: &str) -> Button {
+    Button::new(ButtonBehaviour::SpringLoaded)
+        .with_position_var((var, 1.0))
+        .with_sound_press(down)
+        .with_sound_release(up)
+        .with_input(InputEvent::new(input, cockpit))
+}
+
+#[derive(Default)]
+pub struct BBCockpit {
+    pub key: BBToken<KeySlot>,
+    pub schloss_front: BBButton,
+    pub schloss_rear: BBButton,
+    pub richtungswender: BBStepSwitch<Richtungswender>,
+    pub sollwertgeber: BBCombinedController<CombinedControllerMode>,
+    pub rear_drive: BBStepSwitch<RearDrive>,
+    pub pantograph: BBStepSwitch<Momentary>,
+    pub hauptschalter: BBStepSwitch<Momentary>,
+    pub ks_block: BBButton,
+    pub federspeicher_release: BBLatchingPushButton,
+    pub mg_brake: BBButton,
+    pub aussenlicht: BBStepSwitch<Aussenlicht>,
+    pub blinker: BBStepSwitch<IndicatorSwitchState>,
+    pub blinker_rear: BBStepSwitch<IndicatorSwitchState>,
+    pub warnblinker: BBLatchingPushButton,
+    pub innenlicht: BBButton,
+    pub fstbel: BBStepSwitch<i8>,
+    pub bell: BBButton,
+    pub bell_rear: BBButton,
+    pub lamp_test: BBButton,
+    pub panto_toggle: BBSimple<bool>,
+    pub hs_toggle: BBSimple<bool>,
+    bell_was_on: bool,
+    idle_i: bool,
+    idle_vr: bool,
+}
+
+impl ModuleInit<BBCockpit> for Cockpit {
+    fn init(&self, backbone: &mut BBCockpit) {
+        self.key.init(&mut backbone.key);
+        backbone.key.value = Some(KeySlot::Front);
+        set_var("Schluessel_A_RW", true);
+        set_var("Schluessel_H", false);
+
+        backbone.schloss_front.set_state(true);
+        self.schloss_front.init(&mut backbone.schloss_front);
+        self.schloss_rear.init(&mut backbone.schloss_rear);
+
+        self.richtungswender.init(&mut backbone.richtungswender);
+        self.sollwertgeber.init(&mut backbone.sollwertgeber);
+        self.rear_drive.init(&mut backbone.rear_drive);
+        self.pantograph.init(&mut backbone.pantograph);
+        self.hauptschalter.init(&mut backbone.hauptschalter);
+        self.ks_block.init(&mut backbone.ks_block);
+        self.federspeicher_release
+            .set_value(&mut backbone.federspeicher_release, true);
+        self.federspeicher_release
+            .init(&mut backbone.federspeicher_release);
+        self.mg_brake.init(&mut backbone.mg_brake);
+        self.aussenlicht.init(&mut backbone.aussenlicht);
+        self.blinker.init(&mut backbone.blinker);
+        self.blinker_rear.init(&mut backbone.blinker_rear);
+        self.warnblinker.init(&mut backbone.warnblinker);
+        self.innenlicht.init(&mut backbone.innenlicht);
+        self.fstbel.init(&mut backbone.fstbel);
+        self.bell.init(&mut backbone.bell);
+        self.bell_rear.init(&mut backbone.bell_rear);
+        self.lamp_test.init(&mut backbone.lamp_test);
+
+        self.update_locks(backbone);
+    }
+}
+
+impl ModuleTick<BBCockpit> for Cockpit {
+    fn tick(&self, backbone: &mut BBCockpit) {
+        self.update_locks(backbone);
+        self.sollwertgeber.tick(&mut backbone.sollwertgeber);
+        self.tick_bell(backbone);
+        self.tick_idle(backbone);
+    }
+}
+
+impl ModuleOnAction<BBCockpit> for Cockpit {
+    fn on_action(&self, backbone: &mut BBCockpit, action: &ActionEvent) -> bool {
+        self.update_locks(backbone);
+
+        let mut handled = self
+            .schloss_front
+            .on_action(&mut backbone.schloss_front, action)
+            || self
+                .schloss_rear
+                .on_action(&mut backbone.schloss_rear, action)
+            || self.key.on_action(&mut backbone.key, action)
+            || self
+                .richtungswender
+                .on_action(&mut backbone.richtungswender, action)
+            || self
+                .sollwertgeber
+                .on_action(&mut backbone.sollwertgeber, action)
+            || self.rear_drive.on_action(&mut backbone.rear_drive, action)
+            || self.pantograph.on_action(&mut backbone.pantograph, action)
+            || self
+                .hauptschalter
+                .on_action(&mut backbone.hauptschalter, action)
+            || self.ks_block.on_action(&mut backbone.ks_block, action)
+            || self
+                .federspeicher_release
+                .on_action(&mut backbone.federspeicher_release, action)
+            || self.mg_brake.on_action(&mut backbone.mg_brake, action)
+            || self
+                .aussenlicht
+                .on_action(&mut backbone.aussenlicht, action)
+            || self.blinker.on_action(&mut backbone.blinker, action)
+            || self
+                .blinker_rear
+                .on_action(&mut backbone.blinker_rear, action)
+            || self
+                .warnblinker
+                .on_action(&mut backbone.warnblinker, action)
+            || self.innenlicht.on_action(&mut backbone.innenlicht, action)
+            || self.fstbel.on_action(&mut backbone.fstbel, action)
+            || self.bell.on_action(&mut backbone.bell, action)
+            || self.bell_rear.on_action(&mut backbone.bell_rear, action)
+            || self.lamp_test.on_action(&mut backbone.lamp_test, action);
+
+        if front_keyed(backbone) && just_pressed("PantographToggle", 0, action) {
+            backbone.panto_toggle.set(true);
+            handled = true;
+        }
+        if front_keyed(backbone) && just_pressed("HighVoltageMainSwitchToggle", 0, action) {
+            backbone.hs_toggle.set(true);
+            handled = true;
+        }
+        if front_keyed(backbone) && just_pressed("CockpitLightToggle", 0, action) {
+            let next = if backbone.fstbel.state().get_state() >= 2 {
+                0
+            } else {
+                2
+            };
+            self.fstbel.set_step(&mut backbone.fstbel, next);
+            set_var("A_CP_SW_Fstbel", next as f32);
+            handled = true;
+        }
+
+        handled
+    }
+}
+
+impl BackBoneResetInputOutput for BBCockpit {
+    fn reset(&mut self, reset_type: BackBoneResetType) {
+        self.schloss_front.reset(reset_type);
+        self.schloss_rear.reset(reset_type);
+        self.richtungswender.reset(reset_type);
+        self.sollwertgeber.reset(reset_type);
+        self.rear_drive.reset(reset_type);
+        self.pantograph.reset(reset_type);
+        self.hauptschalter.reset(reset_type);
+        self.ks_block.reset(reset_type);
+        self.federspeicher_release.reset(reset_type);
+        self.mg_brake.reset(reset_type);
+        self.aussenlicht.reset(reset_type);
+        self.blinker.reset(reset_type);
+        self.blinker_rear.reset(reset_type);
+        self.warnblinker.reset(reset_type);
+        self.innenlicht.reset(reset_type);
+        self.fstbel.reset(reset_type);
+        self.bell.reset(reset_type);
+        self.bell_rear.reset(reset_type);
+        self.lamp_test.reset(reset_type);
+        self.panto_toggle.reset();
+        self.hs_toggle.reset();
+    }
+}
+
+impl Cockpit {
+    fn update_locks(&self, backbone: &mut BBCockpit) {
+        let front_key = backbone.key.value == Some(KeySlot::Front);
+        let rear_key = backbone.key.value == Some(KeySlot::Rear);
+        let front = front_keyed(backbone);
+        let rear = rear_keyed(backbone);
+        let reverser = backbone.richtungswender.state().get_state();
+        let in_drive = matches!(reverser, Richtungswender::V | Richtungswender::R);
+
+        backbone.schloss_front.locked = !front_key || in_drive;
+        backbone.schloss_rear.locked =
+            !rear_key || backbone.rear_drive.state().get_state() != RearDrive::Brake;
+        backbone.key.locked =
+            backbone.schloss_front.state().get_state() || backbone.schloss_rear.state().get_state();
+
+        backbone.richtungswender.locked = !front;
+        backbone.sollwertgeber.locked = !(front && in_drive);
+        backbone.rear_drive.locked = !rear;
+
+        backbone.pantograph.locked = !front;
+        backbone.hauptschalter.locked = !front;
+        backbone.ks_block.locked = !front;
+        backbone.federspeicher_release.locked = !front;
+        backbone.mg_brake.locked = !front;
+        backbone.aussenlicht.locked = !front;
+        backbone.blinker.locked = !front;
+        backbone.blinker_rear.locked = !rear;
+        backbone.warnblinker.locked = !front;
+        backbone.innenlicht.locked = !front;
+        backbone.fstbel.locked = !front;
+        backbone.lamp_test.locked = !front;
+    }
+
+    fn tick_bell(&self, backbone: &mut BBCockpit) {
+        let on = backbone.bell.state().get_state() || backbone.bell_rear.state().get_state();
+        if on != backbone.bell_was_on {
+            if on {
+                set_var("Snd_Klingel_Loop", 1);
+            } else {
+                set_var("Snd_Klingel_Loop", -1);
+                set_var("Snd_Klingel_End", 1);
+            }
+            backbone.bell_was_on = on;
         }
     }
+
+    fn tick_idle(&self, backbone: &mut BBCockpit) {
+        let active = front_keyed(backbone) || rear_keyed(backbone);
+        let driving = drive_command(backbone).0 != 0;
+        edge_loop(&mut backbone.idle_i, active, "Snd_Cabin_IdleI");
+        edge_loop(&mut backbone.idle_vr, driving, "Snd_Cabin_IdleVR");
+    }
+}
+
+fn edge_loop(prev: &mut bool, current: bool, var: &str) {
+    if *prev != current {
+        set_var(var, if current { 1 } else { -1 });
+        *prev = current;
+    }
+}
+
+fn just_pressed(name: &str, cockpit: usize, action: &ActionEvent) -> bool {
+    filter_action_event(&InputEvent::new(name, cockpit), action)
+        && action.state.kind == ActionStateKind::JustPressed
+}
+
+pub fn front_keyed(backbone: &BBCockpit) -> bool {
+    backbone.key.value == Some(KeySlot::Front) && backbone.schloss_front.state().get_state()
+}
+
+pub fn rear_keyed(backbone: &BBCockpit) -> bool {
+    backbone.key.value == Some(KeySlot::Rear) && backbone.schloss_rear.state().get_state()
+}
+
+/// IBIS-Versorgung. Im Pascal-Script ist der Führerstand ab Stellung I aktiv (`Richtungswender >= 1`).
+pub fn ibis_supply(backbone: &BBCockpit) -> bool {
+    backbone.richtungswender.state().get_state() != Richtungswender::O
+}
+
+impl Cockpit {
+    /// Richtungswender setzen, ohne den Schaltsound. Die Animation schreibt die Positionsvariable direkt.
+    pub fn set_reverser(&self, backbone: &mut BBCockpit, value: Richtungswender) {
+        let anim = match value {
+            Richtungswender::O => 0.0,
+            Richtungswender::I => 29.0,
+            Richtungswender::V => 58.0,
+            Richtungswender::R => 135.0,
+        };
+        self.richtungswender
+            .set_step(&mut backbone.richtungswender, value);
+        set_var("A_CP_Richtungswender", anim);
+    }
+}
+
+/// Richtung (−1 / 0 / +1) und Hebelwunsch (−1 Bremse … +1 Fahrt).
+pub fn drive_command(backbone: &BBCockpit) -> (i8, f32) {
+    if front_keyed(backbone) {
+        let direction = match backbone.richtungswender.state().get_state() {
+            Richtungswender::V => 1,
+            Richtungswender::R => -1,
+            Richtungswender::O | Richtungswender::I => 0,
+        };
+        let demand = if direction == 0 {
+            0.0
+        } else {
+            backbone.sollwertgeber.position()
+        };
+        (direction, demand)
+    } else if rear_keyed(backbone) {
+        let demand = match backbone.rear_drive.state().get_state() {
+            RearDrive::Drive => 0.5,
+            RearDrive::Neutral => 0.0,
+            RearDrive::Brake => -0.6,
+            RearDrive::MaxBrake => -1.0,
+        };
+        (-1, demand)
+    } else {
+        (0, 0.0)
+    }
+}
+
+/// Federspeicher liegt an, solange die Richtung 0 ist oder der Taster vorn auf Aus steht.
+/// Am Heck löst das eingeschaltete Pult ihn in Fahrt.
+pub fn spring_brake_applied(backbone: &BBCockpit) -> bool {
+    let (direction, _) = drive_command(backbone);
+    if direction == 0 {
+        return true;
+    }
+    if rear_keyed(backbone) && !front_keyed(backbone) {
+        return false;
+    }
+    !backbone.federspeicher_release.value().get_state()
 }

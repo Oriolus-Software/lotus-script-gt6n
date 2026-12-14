@@ -1,0 +1,24 @@
+//! Gelenkstellung. Die Modulphysik schreibt A und B, hier läuft C hinterher.
+
+use lotus_extra::bb_system::TickExtra;
+use lotus_script::var::{get_var, set_var};
+
+#[derive(Default)]
+pub struct Gt6nExtras {
+    z_c: f32,
+    was_rolling: bool,
+}
+
+impl TickExtra for Gt6nExtras {
+    fn tick_extra(&mut self) {
+        let target = get_var::<f32>("ZStellung_A") + get_var::<f32>("ZStellung_B");
+        self.z_c += 0.1 * (target - self.z_c);
+        set_var("ZStellung_C", self.z_c);
+
+        let rolling = get_var::<f32>("v_ground").abs() > 0.001;
+        if self.was_rolling && !rolling {
+            set_var("Snd_Halteruck", 1);
+        }
+        self.was_rolling = rolling;
+    }
+}

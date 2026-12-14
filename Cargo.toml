@@ -15,15 +15,6 @@ lotussim-bindgen-macros = { path = "../../script-rs/lotus-bindgen-macros" }
 [dependencies]
 lotussim-script = { path = "../../script-rs/lotus-script" }
 lotus-extra = { path = "../../lotus-extra" }
-lotus-rt = { path = "../../lotus-rt", default-features = false, features = [
-    "lotus",
-    "sync",
-    "macros",
-] }
-# lotus-rt-extra = { git = "https://github.com/Oriolus-Software/lotus-rt-extra" }
-lotus-rt-extra = { path = "../lotus-rt-extra" }
-bon = "3"
-serde = { version = "1.0.219", features = ["derive"] }
 
 [profile.release]
 opt-level = 3
