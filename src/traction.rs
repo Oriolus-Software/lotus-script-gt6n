@@ -34,6 +34,8 @@ impl ModuleTick<BBElectricTraction> for Gt6nTraction {
 
 pub const VMAX_MPS: f32 = 60.0 / 3.6;
 pub const VMAX_BACK_MPS: f32 = 15.0 / 3.6;
+/// Unter dieser Geschwindigkeit blendet die elektrische Bremse linear auf 0.
+pub const V_EBRAKE_LIMIT_MPS: f32 = 5.0 / 3.6;
 pub const WHEEL_FORCE_N: f32 = 16_000.0;
 
 pub fn build_traction() -> ElectricTraction {

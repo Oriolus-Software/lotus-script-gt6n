@@ -1,5 +1,5 @@
-//! Federspeicher an allen vorhandenen Achsen und Magnetschiene an drei Drehgestellen.
-//! Eine proportionale Haltebremse gibt es hier nicht.
+//! Federspeicher an allen vorhandenen Achsen, hydraulische Haltebremse an den drei
+//! Bremsachsen des alten Scripts, Magnetschiene an drei Drehgestellen.
 
 use lotus_extra::bb_system::{
     basic::{BackBoneResetInputOutput, BackBoneResetType, ModuleInit, ModuleTick},
@@ -7,7 +7,8 @@ use lotus_extra::bb_system::{
         BBElectromagneticRailBrake, ElectromagneticRailBrake, ElectromagneticRailBrakeProperties,
     },
     hydraulic_spring_brake::{
-        BBHydraulicSpringBrake, HydraulicSpringBrake, HydraulicSpringBrakeProperties,
+        BBHydraulicSpringBrake, HydraulicServiceBrakeProperties, HydraulicSpringBrake,
+        HydraulicSpringBrakeProperties,
     },
 };
 use lotus_script::{
@@ -16,6 +17,7 @@ use lotus_script::{
 };
 
 pub const RAIL_BRAKE_N: f32 = 128_000.0;
+const BLOCK_BRAKE_N: f32 = 16_000.0;
 const MG_SOUND: [&str; 3] = ["Snd_Mg_A", "Snd_Mg_C", "Snd_Mg_B"];
 const MG_VOL: [&str; 3] = [
     "Snd_Mg_A_Friction_vol",
@@ -34,14 +36,15 @@ impl Default for Gt6nBrakes {
             spring: HydraulicSpringBrake::new(HydraulicSpringBrakeProperties {
                 rate: 3.0,
                 fluid_per_full_release: 2.0,
-                max_brake_force_n: 16_000.0,
+                max_brake_force_n: BLOCK_BRAKE_N,
                 rolling_resistance_n: 0.0,
                 pump_fill_rate: 0.25,
                 pump_lower_limit: 0.7,
                 sound_on_threshold: 0.8,
                 sound_off_threshold: 0.2,
                 anim_threshold: 0.05,
-            }),
+            })
+            .with_service_brake(HydraulicServiceBrakeProperties::new(3.0, 2.0)),
             rail: ElectromagneticRailBrake::new(ElectromagneticRailBrakeProperties::new(
                 RAIL_BRAKE_N,
                 3,
@@ -80,17 +83,20 @@ impl BackBoneResetInputOutput for BBGt6nBrakes {
 }
 
 fn apply_spring(spring: &BBHydraulicSpringBrake) {
-    let force = spring.brake_force_n();
+    let combined = spring.brake_force_n();
+    let spring_force = spring.release_level() * BLOCK_BRAKE_N;
     for bogie in 0..3 {
-        for axle in 0..2 {
-            if let Ok(axle) = Axle::get(bogie, axle) {
-                axle.set_brake_force_newton(force);
+        for axle_index in 0..2 {
+            if let Ok(axle) = Axle::get(bogie, axle_index) {
+                // Pascal schreibt die Haltebremse auf die Achsen 0/1, 1/1 und 2/1.
+                let hydraulic = matches!((bogie, axle_index), (0, 1) | (1, 1) | (2, 1));
+                axle.set_brake_force_newton(if hydraulic { combined } else { spring_force });
             }
         }
     }
-    set_var("MBrake_Axle_N_0_1", force);
-    set_var("MBrake_Axle_N_1_1", force);
-    set_var("MBrake_Axle_N_2_1", force);
+    set_var("MBrake_Axle_N_0_1", combined);
+    set_var("MBrake_Axle_N_1_1", combined);
+    set_var("MBrake_Axle_N_2_1", combined);
 }
 
 fn apply_rail(rail: &BBElectromagneticRailBrake) {

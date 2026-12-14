@@ -2,8 +2,10 @@
 //!
 //! Der Bügel selbst ist ein [`ElectricPositionDrive`](lotus_extra::bb_system::ElectricPositionDrive):
 //! der Drehtaster gibt nur den Sollwert, der Motor läuft bis zum Anschlag.
+//! Die Batteriespannung geht als `Batteryvoltage` an die Module im eigenen Wagen.
 
 use lotus_extra::bb_system::{DomainInterface, basic::BackBone};
+use lotus_extra::messages::std::BatteryvoltageSender;
 use lotus_script::var::{get_var, set_var};
 
 use crate::cockpit::Momentary;
@@ -12,26 +14,17 @@ use crate::{Backbone, Modules};
 
 const PANTO_HV: f32 = 0.9;
 
+#[derive(Default)]
 pub struct Gt6nPowerInterface {
     hs_cmd: bool,
     hs_closed: bool,
-}
-
-impl Default for Gt6nPowerInterface {
-    fn default() -> Self {
-        Self {
-            hs_cmd: false,
-            hs_closed: false,
-        }
-    }
+    battery_voltage: BatteryvoltageSender,
 }
 
 impl Gt6nPowerInterface {
-    pub fn prepare_start(&mut self, ready_to_move: bool) {
-        if ready_to_move {
-            self.hs_cmd = true;
-            self.hs_closed = true;
-        }
+    pub fn prepare_start(&mut self) {
+        self.hs_cmd = true;
+        self.hs_closed = true;
     }
 
     pub fn traction_connected(&self) -> bool {
@@ -49,7 +42,7 @@ impl DomainInterface<Modules, Backbone> for Gt6nPowerInterface {
         let voltage_24 = electric.unit_voltage_normalized(&backbone.electric, idx.bus_24);
         let power_24 = voltage_24 > electric::POWER_AVAILABLE;
         let pump = backbone.brakes.spring.pump_active();
-        let rail_on = [
+        let rail_brake_on = [
             backbone.brakes.rail.bogie_active(0),
             backbone.brakes.rail.bogie_active(1),
             backbone.brakes.rail.bogie_active(2),
@@ -66,7 +59,8 @@ impl DomainInterface<Modules, Backbone> for Gt6nPowerInterface {
             0.0
         });
 
-        bb.set_battery_disconnect(true);
+        let battery_connected = true;
+        bb.set_battery_disconnect(battery_connected);
         bb.set_converter_disconnect(true);
         bb.set_converter_relay(panto_up && overhead);
         bb.set_control_circuit(0, true);
@@ -78,11 +72,11 @@ impl DomainInterface<Modules, Backbone> for Gt6nPowerInterface {
             idx.pump,
             electric::pump_load().conductance(pump && power_24),
         );
-        for bogie in 0..3 {
+        for (rail_brake_idx, rail_brake_on) in idx.rail_brake.iter().zip(rail_brake_on) {
             bb.add_load_conductance(
                 idx.bus_24,
-                idx.rail_brake[bogie],
-                electric::rail_brake_load().conductance(rail_on[bogie]),
+                *rail_brake_idx,
+                electric::rail_brake_load().conductance(rail_brake_on),
             );
         }
         bb.add_load_conductance(
@@ -91,6 +85,13 @@ impl DomainInterface<Modules, Backbone> for Gt6nPowerInterface {
             electric::panto_drive_load().conductance(panto_moving),
         );
         electric.add_load_conductance_traction(bb, idx.traction_load, traction_g);
+
+        // `Off` heißt Batterie abgetrennt. Der Trennschalter bleibt zu, die Spannung
+        // ist auf 24 V bezogen (über 1, wenn der Umrichter lädt).
+        self.battery_voltage.send(
+            battery_connected,
+            electric.unit_voltage_normalized_battery(&backbone.electric, idx.bus_24),
+        );
     }
 }
 
@@ -138,6 +139,10 @@ impl Gt6nPowerInterface {
         }
 
         let hv = backbone.pantograph.position() > PANTO_HV && panto_has_wire();
+        // Geflogen bleibt geflogen. Erst ein neuer Einschaltbefehl schließt wieder.
+        if !hv {
+            self.hs_cmd = false;
+        }
         let blocked = backbone.cockpit.ks_block.state().get_state();
         let closed = self.hs_cmd && hv && !blocked;
         if closed != self.hs_closed {

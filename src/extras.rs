@@ -1,4 +1,4 @@
-//! Gelenkstellung. Die Modulphysik schreibt A und B, hier läuft C hinterher.
+//! Gelenkstellung und Tachonadel. Die Modulphysik schreibt A und B, hier läuft C hinterher.
 
 use lotus_extra::bb_system::TickExtra;
 use lotus_script::var::{get_var, set_var};
@@ -15,7 +15,14 @@ impl TickExtra for Gt6nExtras {
         self.z_c += 0.1 * (target - self.z_c);
         set_var("ZStellung_C", self.z_c);
 
-        let rolling = get_var::<f32>("v_ground").abs() > 0.001;
+        let speed = get_var::<f32>("v_ground");
+        // Skala 0…1 = 0…80 km/h, auch bei Stillstand, damit die Nadel nicht in der Bindpose bleibt.
+        set_var(
+            "A_CP_Tachonadel",
+            (speed.abs() * 3.6 / 80.0).clamp(0.0, 1.0),
+        );
+
+        let rolling = speed.abs() > 0.001;
         if self.was_rolling && !rolling {
             set_var("Snd_Halteruck", 1);
         }

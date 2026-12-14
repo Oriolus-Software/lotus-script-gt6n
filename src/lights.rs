@@ -1,8 +1,8 @@
-//! Blinkrelais. Die Außenlampen selbst hängen am Bordnetz, hier nur Takt und Führerstands-Leuchtmelder.
+//! Blinkrelais. Außenlampen und Führerstands-Leuchtmelder hängen am Bordnetz, hier nur der Takt.
 
 use lotus_extra::bb_system::{
     basic::{BackBoneResetInputOutput, BackBoneResetType, ModuleInit, ModuleTickInput},
-    lights::{BBIndicatorLights, Bulb, IndicatorLights, IndicatorState},
+    lights::{BBIndicatorLights, IndicatorLights, IndicatorState},
 };
 
 const ON_S: f32 = 0.32;
@@ -16,14 +16,8 @@ pub struct Gt6nLights {
 impl Default for Gt6nLights {
     fn default() -> Self {
         Self {
-            indicators: IndicatorLights::new(
-                vec![Bulb::new("A_LM_BlinkerLinks")],
-                vec![Bulb::new("A_LM_BlinkerRechts")],
-                ON_S,
-                OFF_S,
-                FIRST_ON_S,
-            )
-            .with_sound("Snd_Relais_Blinker_On", "Snd_Relais_Blinker_Off"),
+            indicators: IndicatorLights::new(Vec::new(), Vec::new(), ON_S, OFF_S, FIRST_ON_S)
+                .with_sound("Snd_Relais_Blinker_On", "Snd_Relais_Blinker_Off"),
         }
     }
 }

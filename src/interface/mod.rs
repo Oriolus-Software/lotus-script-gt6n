@@ -5,11 +5,7 @@ mod traction;
 
 use lotus_extra::bb_system::{DomainInterface, VehicleInterface};
 use lotus_extra::messages::std::{PowerSignalCabin, PowerSignalSender};
-use lotus_script::{
-    log,
-    message::{Coupling, Message},
-    var::{get_var, set_var},
-};
+use lotus_script::{log, message::Message, var::get_var};
 
 use crate::cockpit::{Richtungswender, ibis_supply};
 use crate::{Backbone, Modules};
@@ -26,12 +22,10 @@ pub struct Gt6nInterface {
 impl VehicleInterface<Modules, Backbone> for Gt6nInterface {
     fn after_init(&mut self, modules: &Modules, backbone: &mut Backbone) {
         let ready = get_var::<i32>("InitReadyForMovement");
-        self.power.prepare_start(ready != 0);
-        if ready != 0 {
-            modules
-                .pantograph
-                .set_position(&mut backbone.pantograph, 1.0);
-        }
+        self.power.prepare_start();
+        modules
+            .pantograph
+            .set_position(&mut backbone.pantograph, 1.0);
         let reverser = match ready {
             0 => Richtungswender::O,
             2 => Richtungswender::V,
@@ -48,12 +42,12 @@ impl VehicleInterface<Modules, Backbone> for Gt6nInterface {
             self.ibis_power
                 .send(ibis_supply(&backbone.cockpit), PowerSignalCabin::A);
         }
-        init_coupling_covers();
         log::info!("GT6N Interface");
     }
 
     fn tick_interface(&mut self, modules: &Modules, backbone: &mut Backbone) {
         self.power.wire(modules, backbone);
+        backbone.cockpit.traction_voltage = self.power.traction_connected();
         self.brakes.wire(modules, backbone);
         self.traction
             .wire(modules, backbone, self.power.traction_connected());
@@ -70,15 +64,4 @@ impl VehicleInterface<Modules, Backbone> for Gt6nInterface {
         _msg: &Message,
     ) {
     }
-}
-
-fn init_coupling_covers() {
-    let front = Coupling::is_coupled(&Coupling::Front);
-    let rear = Coupling::is_coupled(&Coupling::Rear);
-    set_var("Coupling_A_vis", true);
-    set_var("Coupling_B_vis", true);
-    set_var("Coupling_A_casecap", !front);
-    set_var("Coupling_B_casecap", !rear);
-    set_var("couplingOffsetY_0", if front { 0.0 } else { -0.59 });
-    set_var("couplingOffsetY_1", if rear { 0.0 } else { -0.59 });
 }

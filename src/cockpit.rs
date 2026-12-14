@@ -23,18 +23,13 @@ pub enum KeySlot {
     Rear,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Richtungswender {
+    #[default]
     O,
     I,
     V,
     R,
-}
-
-impl Default for Richtungswender {
-    fn default() -> Self {
-        Self::I
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -209,7 +204,7 @@ impl Default for Cockpit {
                 .with_sound_press("Snd_CP_A_Switch")
                 .with_sound_release("Snd_CP_A_Switch")
                 .with_input(InputEvent::new("KS_HS1_Antrieb_Toggle", 0)),
-            federspeicher_release: LatchingPushButton::new()
+            federspeicher_release: LatchingPushButton::default()
                 .with_position_var("A_CP_TS_Fsp")
                 .with_sound_press("Snd_CP_A_BtnDn")
                 .with_sound_release("Snd_CP_A_BtnUp")
@@ -252,7 +247,7 @@ impl Default for Cockpit {
                 .add_input_set(set_step("FrontLightFull", 0, Aussenlicht::Fern)),
             blinker: blinker_switch(0),
             blinker_rear: blinker_switch(1),
-            warnblinker: LatchingPushButton::new()
+            warnblinker: LatchingPushButton::default()
                 .with_position_var("A_CP_TS_Warnblinker")
                 .with_sound_press("Snd_CP_A_BtnDn")
                 .with_sound_release("Snd_CP_A_BtnUp")
@@ -431,6 +426,8 @@ pub struct BBCockpit {
     bell_was_on: bool,
     idle_i: bool,
     idle_vr: bool,
+    /// Fahrspannung liegt an (Bügel oben und Hauptschalter zu). Setzt das Interface.
+    pub traction_voltage: bool,
 }
 
 impl ModuleInit<BBCockpit> for Cockpit {
@@ -618,7 +615,7 @@ impl Cockpit {
 
     fn tick_idle(&self, backbone: &mut BBCockpit) {
         let active = front_keyed(backbone) || rear_keyed(backbone);
-        let driving = drive_command(backbone).0 != 0;
+        let driving = drive_command(backbone).0 != 0 && backbone.traction_voltage;
         edge_loop(&mut backbone.idle_i, active, "Snd_Cabin_IdleI");
         edge_loop(&mut backbone.idle_vr, driving, "Snd_Cabin_IdleVR");
     }
@@ -626,7 +623,7 @@ impl Cockpit {
 
 fn edge_loop(prev: &mut bool, current: bool, var: &str) {
     if *prev != current {
-        set_var(var, if current { 1 } else { -1 });
+        set_var(var, current);
         *prev = current;
     }
 }

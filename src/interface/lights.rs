@@ -3,7 +3,7 @@ use lotus_extra::bb_system::{
     lights::IndicatorState,
 };
 use lotus_extra::messages::std::LightSender;
-use lotus_script::{message::MessageTarget, var::set_var};
+use lotus_script::message::MessageTarget;
 
 use crate::cockpit::{Aussenlicht, drive_command, front_keyed, rear_keyed};
 use crate::electric::POWER_AVAILABLE;
@@ -40,15 +40,6 @@ impl Gt6nLightsInterface {
             .tick_relay(&mut backbone.lights, indicator, voltage);
         let relay = backbone.lights.indicators.relay_state();
 
-        if test {
-            set_var("A_LM_BlinkerLinks", 1.0);
-            set_var("A_LM_BlinkerRechts", 1.0);
-            set_var("A_LM_Warnblinken", 1.0);
-        } else {
-            let warn = indicator == IndicatorState::Warning && relay && powered;
-            set_var("A_LM_Warnblinken", if warn { 1.0 } else { 0.0 });
-        }
-
         let lights = cockpit.aussenlicht.state().get_state();
         let stand = lights != Aussenlicht::Off;
         let abblend = matches!(lights, Aussenlicht::Abblend | Aussenlicht::Fern);
@@ -62,45 +53,74 @@ impl Gt6nLightsInterface {
         let lamps = idx.lamps;
         let electric = &modules.electric;
         let bb = &mut backbone.electric;
-        let on = |lit: bool| powered && (lit || test);
+        let light = |lit: bool| powered && lit;
+        let lm = |lit: bool| powered && (lit || test);
 
-        electric.set_lamp_input_bool(bb, lamps.stand, on(stand));
-        electric.set_lamp_input_bool(bb, lamps.abblend, on(abblend && front_keyed(cockpit)));
-        electric.set_lamp_input_bool(bb, lamps.fern, on(fern && front_keyed(cockpit)));
-        electric.set_lamp_input_bool(bb, lamps.rueck, on(stand));
-        electric.set_lamp_input_bool(bb, lamps.rueckfahr, on(reverse));
-        electric.set_lamp_input_bool(bb, lamps.brems, on(braking));
+        electric.set_lamp_input_bool(bb, lamps.stand, light(stand));
+        electric.set_lamp_input_bool(bb, lamps.abblend, light(abblend && front_keyed(cockpit)));
+        electric.set_lamp_input_bool(bb, lamps.fern, light(fern && front_keyed(cockpit)));
+        electric.set_lamp_input_bool(bb, lamps.rueck, light(stand));
+        electric.set_lamp_input_bool(bb, lamps.rueckfahr, light(reverse));
+        electric.set_lamp_input_bool(bb, lamps.brems, light(braking));
         electric.set_lamp_input_bool(
             bb,
             lamps.blinker_l,
-            on(relay && matches!(indicator, IndicatorState::Left | IndicatorState::Warning)),
+            light(relay && matches!(indicator, IndicatorState::Left | IndicatorState::Warning)),
         );
         electric.set_lamp_input_bool(
             bb,
             lamps.blinker_r,
-            on(relay && matches!(indicator, IndicatorState::Right | IndicatorState::Warning)),
+            light(relay && matches!(indicator, IndicatorState::Right | IndicatorState::Warning)),
         );
-        electric.set_lamp_input_bool(bb, lamps.innen, on(cockpit.innenlicht.state().get_state()));
-
-        let cab = cockpit.fstbel.state().get_state();
-        electric.set_lamp_input_bool(bb, lamps.fst_begleiter, on(cab >= 1));
-        electric.set_lamp_input_bool(bb, lamps.fst_main, on(cab >= 2));
-        electric.set_lamp_input_bool(bb, lamps.instrument, on(stand || cab >= 1));
-
-        electric.set_lamp_input_bool(bb, lamps.lm_fern, on(fern || test));
-        electric.set_lamp_input_bool(bb, lamps.lm_hs, on(_traction_connected || test));
         electric.set_lamp_input_bool(
             bb,
-            lamps.lm_mg,
-            on(backbone.brakes.rail.bogie_active(0) || test),
+            lamps.innen,
+            light(cockpit.innenlicht.state().get_state()),
         );
+
+        let cab = cockpit.fstbel.state().get_state();
+        electric.set_lamp_input_bool(bb, lamps.fst_begleiter, light(cab >= 1));
+        electric.set_lamp_input_bool(bb, lamps.fst_main, light(cab >= 2));
+        electric.set_lamp_input_bool(bb, lamps.instrument, light(stand || cab >= 1));
+
+        electric.set_lamp_input_bool(bb, lamps.lm_fern, lm(fern));
+        // Pascal: Leuchtmelder an, solange das Schütz offen ist.
+        electric.set_lamp_input_bool(bb, lamps.lm_hs, lm(!_traction_connected));
+        electric.set_lamp_input_bool(bb, lamps.lm_mg, lm(backbone.brakes.rail.bogie_active(0)));
         electric.set_lamp_input_bool(
             bb,
             lamps.lm_fsp,
-            on(backbone.brakes.spring.release_level() > 0.2 || test),
+            lm(backbone.brakes.spring.release_level() > 0.2),
         );
+        electric.set_lamp_input_bool(
+            bb,
+            lamps.lm_blinker_l,
+            lm(relay && matches!(indicator, IndicatorState::Left | IndicatorState::Warning)),
+        );
+        electric.set_lamp_input_bool(
+            bb,
+            lamps.lm_blinker_r,
+            lm(relay && matches!(indicator, IndicatorState::Right | IndicatorState::Warning)),
+        );
+        electric.set_lamp_input_bool(
+            bb,
+            lamps.lm_warn,
+            lm(indicator == IndicatorState::Warning && relay),
+        );
+        for index in [
+            lamps.lm_doors,
+            lamps.lm_haltewunsch,
+            lamps.lm_kinderwagen,
+            lamps.lm_rollstuhl,
+            lamps.lm_sifa,
+            lamps.lm_sprechstelle,
+            lamps.lm_notstart,
+            lamps.lm_notablegen,
+        ] {
+            electric.set_lamp_input_bool(bb, index, lm(false));
+        }
 
-        let stand_level = if on(stand) { voltage } else { 0.0 };
+        let stand_level = if light(stand) { voltage } else { 0.0 };
         self.sender.send(stand_level);
     }
 }

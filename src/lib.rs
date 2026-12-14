@@ -1,11 +1,12 @@
 //! GT6N auf dem Backbone.
 //!
 //! Drin: Führerstand, 24-V-/600-V-Netz, Drehstromantrieb, Federspeicher, Magnetschiene, Licht,
-//! IBIS-Versorgung am Richtungswender und die Weitergabe der Weichenanforderung an Streckentrigger.
-//! Noch nicht: Türen, Zugbildung, Haltebremse. Anhalten geht über Federspeicher oder Magnetschiene.
+//! IBIS-Versorgung am Richtungswender, Batteriespannung an die Module und die Weitergabe der Weichenanforderung an Streckentrigger.
+//! Noch nicht: Türen, Zugbildung. Die Haltebremse hängt als hydraulischer Anteil am Federspeicherkreis.
 
 mod brakes;
 mod cockpit;
+mod coupling;
 mod electric;
 mod extras;
 mod interface;
@@ -20,6 +21,7 @@ use lotus_script::{prelude::*, script};
 
 use crate::brakes::{BBGt6nBrakes, Gt6nBrakes};
 use crate::cockpit::{BBCockpit, Cockpit};
+use crate::coupling::{BBGt6nCouplings, Gt6nCouplings};
 use crate::electric::{Gt6nElectricIndices, build_electric};
 use crate::extras::Gt6nExtras;
 use crate::interface::Gt6nInterface;
@@ -38,6 +40,7 @@ pub struct Modules {
     pub lights: Gt6nLights,
     pub pantograph: ElectricPositionDrive,
     pub switch_trigger: TriggerCom,
+    pub couplings: Gt6nCouplings,
 }
 
 impl Default for Modules {
@@ -60,6 +63,7 @@ impl Default for Modules {
             .with_sounds("Snd_Panto_Up", "Snd_Panto_Dn")
             .with_position_var("Pantograph_Pos"),
             switch_trigger: TriggerCom,
+            couplings: Gt6nCouplings,
         }
     }
 }
@@ -73,6 +77,7 @@ pub struct Backbone {
     pub lights: BBGt6nLights,
     pub pantograph: BBElectricPositionDrive,
     pub switch_trigger: BBTriggerCom,
+    pub couplings: BBGt6nCouplings,
 }
 
 lotus_extra::bb_modules! {
@@ -83,6 +88,7 @@ lotus_extra::bb_modules! {
             traction => traction;
             electric => electric;
             pantograph => pantograph;
+            couplings => couplings;
         }
         init {
             cockpit => cockpit;
@@ -92,15 +98,17 @@ lotus_extra::bb_modules! {
             lights => lights;
             pantograph => pantograph;
             switch_trigger => switch_trigger;
+            couplings => couplings;
         }
         on_action {
             cockpit => cockpit;
+            couplings => couplings;
         }
         on_message {
             switch_trigger => switch_trigger;
         }
         reset {
-            cockpit, electric, traction, brakes, lights, pantograph, switch_trigger
+            cockpit, electric, traction, brakes, lights, pantograph, switch_trigger, couplings
         }
     }
 }
