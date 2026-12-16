@@ -5,6 +5,7 @@ mod traction;
 
 use lotus_extra::bb_system::{DomainInterface, VehicleInterface};
 use lotus_extra::messages::std::{PowerSignalCabin, PowerSignalSender};
+use lotus_script::vehicle::Pantograph;
 use lotus_script::{log, message::Message, var::get_var};
 
 use crate::cockpit::{Richtungswender, ibis_supply};
@@ -23,6 +24,9 @@ impl VehicleInterface<Modules, Backbone> for Gt6nInterface {
     fn after_init(&mut self, modules: &Modules, backbone: &mut Backbone) {
         let ready = get_var::<i32>("InitReadyForMovement");
         self.power.prepare_start();
+        if let Ok(pantograph) = Pantograph::get(0) {
+            backbone.pantograph.set_measured(pantograph.height());
+        }
         modules
             .pantograph
             .set_position(&mut backbone.pantograph, 1.0);

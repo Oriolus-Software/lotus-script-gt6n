@@ -7,12 +7,15 @@
 use lotus_extra::bb_system::{DomainInterface, basic::BackBone};
 use lotus_extra::messages::std::BatteryvoltageSender;
 use lotus_script::var::{get_var, set_var};
+use lotus_script::vehicle::Pantograph;
 
 use crate::cockpit::Momentary;
 use crate::electric::{self, NOMINAL_TRACTION_V};
 use crate::{Backbone, Modules};
 
 const PANTO_HV: f32 = 0.9;
+/// [`Pantograph::voltage`] ist normiert, 1.0 ist die Sollspannung.
+const WIRE_PRESENT: f32 = 0.5;
 
 #[derive(Default)]
 pub struct Gt6nPowerInterface {
@@ -34,8 +37,9 @@ impl Gt6nPowerInterface {
 
 impl DomainInterface<Modules, Backbone> for Gt6nPowerInterface {
     fn wire(&mut self, modules: &Modules, backbone: &mut Backbone) {
+        let wire = sample_pantograph(backbone);
         self.command_pantograph(modules, backbone);
-        self.step_main_switch(backbone);
+        self.step_main_switch(backbone, wire);
 
         let electric = &modules.electric;
         let idx = *electric.indices();
@@ -50,11 +54,11 @@ impl DomainInterface<Modules, Backbone> for Gt6nPowerInterface {
         let traction_g = backbone.traction.conductance_s;
         let panto_moving = backbone.pantograph.moving();
         let panto_up = backbone.pantograph.position() > PANTO_HV;
-        let overhead = panto_has_wire();
+        let overhead = wire >= WIRE_PRESENT;
 
         let bb = &mut backbone.electric;
         bb.set_pantograph_voltage_v(if panto_up && overhead {
-            NOMINAL_TRACTION_V
+            wire * NOMINAL_TRACTION_V
         } else {
             0.0
         });
@@ -127,7 +131,7 @@ impl Gt6nPowerInterface {
         backbone.pantograph.set_command(command);
     }
 
-    fn step_main_switch(&mut self, backbone: &mut Backbone) {
+    fn step_main_switch(&mut self, backbone: &mut Backbone, wire: f32) {
         if backbone.cockpit.hs_toggle.get_state() {
             backbone.cockpit.hs_toggle.set(false);
             self.hs_cmd = !self.hs_cmd;
@@ -138,7 +142,7 @@ impl Gt6nPowerInterface {
             Momentary::Center => {}
         }
 
-        let hv = backbone.pantograph.position() > PANTO_HV && panto_has_wire();
+        let hv = backbone.pantograph.position() > PANTO_HV && wire >= WIRE_PRESENT;
         // Geflogen bleibt geflogen. Erst ein neuer Einschaltbefehl schließt wieder.
         if !hv {
             self.hs_cmd = false;
@@ -159,6 +163,18 @@ impl Gt6nPowerInterface {
     }
 }
 
-fn panto_has_wire() -> bool {
-    get_var::<bool>("panto_voltage_0") || !get_var::<bool>("RealisticElecSupply")
+/// Fahrdrahthöhe in den Antrieb, normierte Leitungsspannung zurück.
+///
+/// Höhe und Spannung sind [`Pantograph::height`] und [`Pantograph::voltage`].
+/// Der Bügel berührt den Draht, sobald der Antrieb oben ist. Ohne realistische
+/// Versorgung liegt die Sollspannung an.
+fn sample_pantograph(backbone: &mut Backbone) -> f32 {
+    let pantograph = Pantograph::get(0).ok();
+    backbone
+        .pantograph
+        .set_measured(pantograph.map(|panto| panto.height()).unwrap_or(0.0));
+    if !get_var::<bool>("RealisticElecSupply") {
+        return 1.0;
+    }
+    pantograph.map(|panto| panto.voltage()).unwrap_or(0.0)
 }

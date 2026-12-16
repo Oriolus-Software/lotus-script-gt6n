@@ -62,8 +62,7 @@ impl Default for Modules {
                 },
             )
             .with_sounds("Snd_Panto_Up", "Snd_Panto_Dn")
-            .with_capped_curve(CappedCurve::new(
-                "panto_0",
+            .with_capped_curve(CappedCurve::from_measured(
                 "Pantograph_Pos",
                 PiecewiseLinearFunction::new(vec![
                     (3.4, 0.0),
